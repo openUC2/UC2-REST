@@ -30,7 +30,8 @@ the master then prints:
 
 The "event":1 marker distinguishes pushed edges from /gpio_get responses
 (both share the top-level "gpio" key and therefore both arrive at the same
-serial callback).
+serial callback). "stopped":1 in an event: the master's own collision stop
+(set_autostop) has already cut the bus power.
 """
 
 
@@ -163,6 +164,14 @@ class GPIO(object):
         from 2026-11-30 on; older AUTO firmware copied the baseline into the
         unused reference). Do this while idle and collision-free."""
         return self._act(node=node, timeout=timeout, calibrate=1)
+
+    def set_autostop(self, enabled, timeout=1):
+        """Arm/disarm the CAN master's own collision stop: armed, a trip of
+        the collision sensor makes the master cut the CAN-bus power at once
+        (every motor, light and laser on the bus stops), without waiting for
+        the host. Runtime only, off after a master reboot. Firmware without it
+        ignores the field (the answer then has no "autostop")."""
+        return self._act(timeout=timeout, autostop=1 if enabled else 0)
 
     def rezero(self, node=None, timeout=1):
         """AUTO: start the baseline again at the current sensor level.
