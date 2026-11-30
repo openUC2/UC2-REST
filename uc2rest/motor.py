@@ -1,4 +1,5 @@
 import numpy as np
+import collections
 import threading
 import time
 import json
@@ -70,6 +71,8 @@ class Motor(object):
         self._stagescan_callbacks = []  # List of callbacks to call when stagescan completes
         # Closed-loop axis fault event listeners (design v2, WP9)
         self._axis_event_callbacks = []  # called with the fault dict on STALL/LOST_STEPS/…
+        self.axis_events = collections.deque(maxlen=50)  # the latest axis fault events
+        self.last_move_fault = None  # axisEvent that ended the last blocking move, else None
         # Strobed sweep state
         self._strobesweep_callbacks = []
         self._strobesweep_axis = 1
@@ -270,6 +273,8 @@ class Motor(object):
         """
         try:
             event = data.get("axisEvent", data) if isinstance(data, dict) else data
+            if isinstance(event, dict):
+                self.axis_events.append(dict(event, time=time.time()))
             for callback in list(self._axis_event_callbacks):
                 try:
                     callback(event)
@@ -277,6 +282,16 @@ class Motor(object):
                     self._parent.logger.error(f"Error in axis event callback: {e}")
         except Exception as e:
             print(f"Error in _callback_axis_event: {e}")
+
+    @staticmethod
+    def _axis_fault_in(replies):
+        """The axisEvent dict among a blocking request's replies, else None."""
+        if not isinstance(replies, list):
+            return None
+        for reply in replies:
+            if isinstance(reply, dict) and isinstance(reply.get("axisEvent"), dict):
+                return reply["axisEvent"]
+        return None
 
     def register_axis_event_callback(self, callback):
         """Register a callback invoked with the fault dict on every axis event."""
@@ -893,6 +908,12 @@ class Motor(object):
                     r = [{"qid": -1, "state": "done", "source": "position_poll"}]
             if isinstance(r, list):
                 self._verify_reported_positions([m["stepperid"] for m in motorPropList], expectedPosition)
+            # Firmware with encoder feedback ends a move that stalls or loses
+            # steps with an {"axisEvent":{...,"qid":<this move>}}; it arrives
+            # among this request's replies (uc2-esp32 feat/collision-detector-cap).
+            self.last_move_fault = self._axis_fault_in(r)
+            if self.last_move_fault:
+                self._parent.logger.warning(f"Move ended by an axis fault: {self.last_move_fault}")
         else:
             r = self._parent.post_json(path, payload, getReturn=is_blocking, timeout=timeout, nResponses=nResponses)
 
