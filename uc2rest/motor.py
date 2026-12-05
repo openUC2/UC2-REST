@@ -35,7 +35,15 @@ class Motor(object):
         self.minPos = np.full(self.nMotors, -np.inf)  # soft limits from setup_motor (informational)
         self.maxPos = np.full(self.nMotors, np.inf)
         self.currentDirection = np.zeros((self.nMotors))
+        # Last position per stepperid (physical units): what the board reported, or the target
+        # of a move sent since. positionKnown[i] is False until the board reported motor i (a
+        # push or a /motor_get answer); until then currentPosition[i] is 0 plus the moves sent,
+        # not where the motor is (the board keeps its position over a client restart).
         self.currentPosition = np.zeros((self.nMotors))
+        self.positionKnown = np.zeros(self.nMotors, dtype=bool)
+        # Serializes storing reported positions and calling the position callbacks, so the
+        # callbacks see them in the order they were stored (serial thread vs. caller threads).
+        self._positionLock = threading.RLock()
 
         # Per-axis hardware-direction sign (+1 or -1).
         # Applied internally at the firmware boundary: outbound commands are
@@ -103,6 +111,7 @@ class Motor(object):
         }
         into the position array of the motors '''
         try:
+            reported = {}
             for stepper in data["steppers"]:
                 # Intermediate status frames during a move carry only
                 # {stepperid, isDone} with no "position" key — skip them instead
@@ -116,16 +125,35 @@ class Motor(object):
                 # Hardware returns raw steps in firmware frame; convert to physical units
                 # in user frame: phys = hw_steps * stepSize * direction. The direction sign
                 # hides any wiring polarity flip from the caller.
-                self.currentPosition[stepperID] = (
+                reported[stepperID] = (
                     stepper["position"]
                     * self.stepSize[stepperID]
                     * self.direction[stepperID]
                 )
-            for callback in list(self._callbackPerKey.values()):
-                if callable(callback):
-                    callback(self.currentPosition)  # array indexed by stepperid
+            if reported:
+                self._store_positions(reported)
         except Exception as e:
             print("Error in _callback_motor_status: ", e)
+
+    def _store_positions(self, positions, only_unknown=False):
+        '''Store positions the board reported ({stepperid: physical units}) and call every
+        position callback with a copy of currentPosition. ``only_unknown``: keep the ids the
+        board reported before (a /motor_get answer may be older than a push stored meanwhile).'''
+        with self._positionLock:
+            if only_unknown:
+                positions = {i: v for i, v in positions.items() if not self.positionKnown[i]}
+                if not positions:
+                    return
+            for stepperID, value in positions.items():
+                self.currentPosition[stepperID] = value
+                self.positionKnown[stepperID] = True
+            snapshot = self.currentPosition.copy()
+            for callback in list(self._callbackPerKey.values()):
+                if callable(callback):
+                    try:
+                        callback(snapshot)  # array indexed by stepperid
+                    except Exception as e:
+                        print("Error in a position callback: ", e)
 
     def _callback_stagescan_complete(self, data):
         """
@@ -206,7 +234,8 @@ class Motor(object):
 
     def register_callback(self, key, callbackfct):
         ''' register a position callback under any key (e.g. a stage name); every registered
-        callback is called with the position array, indexed by stepperid '''
+        callback is called with a copy of the position array, indexed by stepperid, whenever
+        the board reports positions. Entries with positionKnown False are not positions. '''
         self._callbackPerKey[key] = callbackfct
 
     # ========================================================================
@@ -845,8 +874,10 @@ class Motor(object):
             if not (isAbsoluteArray[iMotor] or abs(steps[iMotor]) > 0):
                 continue
             # if we are absolute and the last target position is the same as the current one, we don't need to move
-            # Compare in physical units: targetPositionPhysical vs currentPosition
-            if isAbsoluteArray[iMotor] and abs(targetPositionPhysical[iMotor] - self.currentPosition[iMotor])<1:
+            # Compare in physical units: targetPositionPhysical vs currentPosition (only a
+            # position the board reported: an unknown one is 0, which skipped moves to 0)
+            if isAbsoluteArray[iMotor] and self.positionKnown[iMotor] and \
+                    abs(targetPositionPhysical[iMotor] - self.currentPosition[iMotor]) < 1:
                 if self._parent.serial.DEBUG: self._parent.logger.debug(f"Motor {iMotor} is already at target position {targetPositionPhysical[iMotor]}")
                 continue
             accel = acceleration[iMotor] if acceleration[iMotor] is not None else self.DEFAULT_ACCELERATION
@@ -874,12 +905,13 @@ class Motor(object):
         # Update currentPosition to track expected position in physical (user-frame) units.
         # ``steps`` is in hardware/firmware frame at this point, so we convert back with
         #   phys = hw_steps * stepSize * direction
-        for iMotor in axisToMove:
-            physical = steps[iMotor] * self.stepSize[iMotor] * self.direction[iMotor]
-            if isAbsoluteArray[iMotor]:
-                self.currentPosition[iMotor] = physical
-            else:
-                self.currentPosition[iMotor] = self.currentPosition[iMotor] + physical
+        with self._positionLock:
+            for iMotor in axisToMove:
+                physical = steps[iMotor] * self.stepSize[iMotor] * self.direction[iMotor]
+                if isAbsoluteArray[iMotor]:
+                    self.currentPosition[iMotor] = physical
+                else:
+                    self.currentPosition[iMotor] = self.currentPosition[iMotor] + physical
 
         # drive motor
         self.isRunning = True
@@ -939,9 +971,10 @@ class Motor(object):
 
     def _read_firmware_positions(self, timeout=1):
         '''{stepperid: physical position} from /motor_get, or {} if no reply.'''
-        stepSizes = np.array((self.stepSizeA, self.stepSizeX, self.stepSizeY, self.stepSizeZ))
         reply = self._post_motor_get({"task": "/motor_get", "position": True}, timeout)
-        return {st["stepperid"]: st["position"] * stepSizes[st["stepperid"]] * self.direction[st["stepperid"]]
+        # stepSize is indexed by stepperid (stepSizeA/X/Y/Z follow the axis names, which
+        # setMotorAxisOrder can map to other ids)
+        return {st["stepperid"]: st["position"] * self.stepSize[st["stepperid"]] * self.direction[st["stepperid"]]
                 for st in reply.get("motor", {}).get("steppers", [])
                 if "position" in st and 0 <= st["stepperid"] < 4}
 
@@ -952,10 +985,9 @@ class Motor(object):
         the same target is not skipped, its timeout is estimated from the
         bogus distance (20 s for a 0.3 um Z step), and the firmware - already
         at target - never confirms it. On such a mismatch re-read the real
-        position.'''
-        stepSizes = np.array((self.stepSizeA, self.stepSizeX, self.stepSizeY, self.stepSizeZ))
+        position, and tell the position callbacks (they were handed the wrong value).'''
         suspect = [sid for sid in stepperIDs
-                   if abs(self.currentPosition[sid] - expectedPosition[sid]) > 2 * abs(stepSizes[sid])]
+                   if abs(self.currentPosition[sid] - expectedPosition[sid]) > 2 * abs(self.stepSize[sid])]
         if not suspect:
             return
         try:
@@ -966,22 +998,20 @@ class Motor(object):
             self._parent.logger.warning(
                 f"Motor {sid}: move reported position {self.currentPosition[sid]:.2f}, commanded "
                 f"{expectedPosition[sid]:.2f}; /motor_get says {fw.get(sid)}")
-            self.currentPosition[sid] = fw.get(sid, expectedPosition[sid])
+        self._store_positions({sid: fw.get(sid, expectedPosition[sid]) for sid in suspect})
 
     def _wait_until_at_target(self, stepperIDs, timeout, expectedPosition, poll_interval=0.1):
         '''Poll /motor_get until the given steppers are at the commanded
         positions (within 1.5 steps). Returns True when reached, False on timeout.'''
-        stepSizes = np.array((self.stepSizeA, self.stepSizeX, self.stepSizeY, self.stepSizeZ))
         t0 = time.time()
         while time.time() - t0 < timeout:
             try:
                 # Not get_position(): it returns zeros when the reply is lost,
                 # which would falsely "reach" a target of 0.
                 fw = self._read_firmware_positions()
-                if fw and all(sid in fw and abs(fw[sid] - expectedPosition[sid]) <= 1.5 * abs(stepSizes[sid])
+                if fw and all(sid in fw and abs(fw[sid] - expectedPosition[sid]) <= 1.5 * abs(self.stepSize[sid])
                               for sid in stepperIDs):
-                    for sid in stepperIDs:
-                        self.currentPosition[sid] = fw[sid]
+                    self._store_positions({sid: fw[sid] for sid in stepperIDs})
                     return True
             except Exception:
                 pass
@@ -1110,15 +1140,18 @@ class Motor(object):
         r = self._post_motor_get(payload, timeout,
                                  ids=None if axis is None else [s["stepperid"] for s in payload["motor"]["steppers"]])
         # bare request: {"motor":{"steppers":[...]}}, filtered request (CAN builds): {"steppers":[...]}
+        reported = {}
         for istepper in r.get("motor", r).get("steppers", []) if isinstance(r, dict) else []:
             stepperID = istepper.get("stepperid", -1)
             if 0 <= stepperID < self.nMotors and "position" in istepper:
                 # phys = hw_steps * stepSize * direction (apply wiring sign at boundary)
-                _position[stepperID] = (
+                reported[stepperID] = _position[stepperID] = (
                     istepper["position"]
                     * self.stepSize[stepperID]
                     * self.direction[stepperID]
                 )
+        # the first report of a motor starts currentPosition (it was 0, not the board's value)
+        self._store_positions(reported, only_unknown=True)
         return _position
 
     def set_position(self, axis=1, position=0, timeout=1):
@@ -1157,7 +1190,10 @@ class Motor(object):
                  }]
             }}
         r = self._parent.post_json(path, payload, timeout=timeout)
-
+        if not isinstance(r, str):      # a str is "Failed to Send" / a timeout
+            # the board counts from here now; without this the next push of another motor
+            # handed the callbacks this motor's old position
+            self._store_positions({axis: hw_position * ss})
         return r
 
     def set_soft_limits(self, axis=1, min_pos=None, max_pos=None, is_enabled=None, timeout=1):
