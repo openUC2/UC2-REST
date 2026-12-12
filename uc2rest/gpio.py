@@ -11,11 +11,18 @@ through two serial endpoints:
     {"task":"/gpio_act","threshold":150,"sensitivity":4,
      "reference":585,"calibrate":1}          (all value fields optional)
 
-Collision detection runs ON THE SLAVE: the sensor has an idle value (the
-"reference"); a collision = `sensitivity` consecutive samples deviating more
-than `threshold` ADC counts from the reference (rising OR falling). Sensor
-values are never streamed on the CAN bus — polling /gpio_get triggers SDO
-reads on demand. Only the collision/E-stop EVENT is pushed asynchronously;
+Collision detection runs ON THE SLAVE (50 Hz), in one of two modes:
+
+    AUTO (mode 0, default): the rest level is a slowly adapting baseline and
+        sigma the learned noise; a collision = 2 samples deviating more than
+        min(6 sigma, threshold) counts from it. threshold 0 = no cap.
+        calibrate() re-zeroes the baseline at the current level.
+    MANUAL (mode 1): a collision = `sensitivity` consecutive samples deviating
+        more than `threshold` counts from the fixed reference. calibrate()
+        takes the rolling mean as the new reference.
+
+Either way rising OR falling counts. Sensor values are never streamed on the
+CAN bus — polling /gpio_get triggers SDO reads on demand. Only the collision/E-stop EVENT is pushed asynchronously;
 the master then prints:
 
     {"gpio":{"event":1,"node":60,"trip":1,"estop":0,"flags":3,
@@ -23,7 +30,8 @@ the master then prints:
 
 The "event":1 marker distinguishes pushed edges from /gpio_get responses
 (both share the top-level "gpio" key and therefore both arrive at the same
-serial callback).
+serial callback). "stopped":1 in an event: the master's own collision stop
+(set_autostop) has already cut the bus power.
 """
 
 
@@ -132,8 +140,9 @@ class GPIO(object):
         return self._parent.post_json(path, payload, getReturn=True, timeout=timeout)
 
     def set_threshold(self, threshold, node=None, timeout=1):
-        """Deviation band (ADC counts) around the reference outside which a
-        sample votes for "collision". Persisted in the slave's NVS."""
+        """Deviation (ADC counts) that is a collision: the band around the
+        reference in MANUAL, the cap of the 6-sigma band in AUTO (0 = no
+        cap). Persisted in the slave's NVS."""
         return self._act(node=node, timeout=timeout, threshold=int(threshold))
 
     def set_sensitivity(self, sensitivity, node=None, timeout=1):
@@ -149,17 +158,32 @@ class GPIO(object):
         return self._act(node=node, timeout=timeout, reference=int(reference))
 
     def calibrate(self, node=None, timeout=1):
-        """Tell the slave to take its CURRENT rolling mean as the new
-        reference (persisted in NVS). MANUAL mode only — in AUTO the baseline
-        tracks itself. Do this while the system is idle and collision-free."""
+        """MANUAL: take the CURRENT rolling mean as the new reference
+        (persisted in NVS). AUTO: re-zero the baseline at the current level,
+        e.g. after a collision left the sensor at a new rest value (firmware
+        from 2026-11-30 on; older AUTO firmware copied the baseline into the
+        unused reference). Do this while idle and collision-free."""
         return self._act(node=node, timeout=timeout, calibrate=1)
+
+    def set_autostop(self, enabled, timeout=1):
+        """Arm/disarm the CAN master's own collision stop: armed, a trip of
+        the collision sensor makes the master cut the CAN-bus power at once
+        (every motor, light and laser on the bus stops), without waiting for
+        the host. Runtime only, off after a master reboot. Firmware without it
+        ignores the field (the answer then has no "autostop")."""
+        return self._act(timeout=timeout, autostop=1 if enabled else 0)
+
+    def rezero(self, node=None, timeout=1):
+        """AUTO: start the baseline again at the current sensor level.
+        Same request as calibrate(); the name says what it does in AUTO."""
+        return self.calibrate(node=node, timeout=timeout)
 
     def set_mode(self, mode, node=None, timeout=1):
         """Select the detection mode (persisted on the slave in NVS).
 
         mode: "auto"  (default, recommended) — adaptive baseline + robust
-              sigma z-score. Parameter-free: tracks a slowly drifting
-              background and trips on a fast deflection. No calibration.
+              sigma z-score, capped at `threshold`: tracks a slowly
+              drifting background, trips on a deflection. No calibration.
         mode: "manual" — fixed reference +/- threshold. Deterministic;
               requires the reference to be calibrated to the idle level.
 
