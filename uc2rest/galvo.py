@@ -116,6 +116,101 @@ class Galvo(object):
 
         return self._parent.post_json(path, payload, timeout=timeout)
     
+    # Limits of the firmware's circle mode (HighSpeedScannerCore.h)
+    CIRCLE_MIN_POINTS = 8
+    CIRCLE_MAX_POINTS = 1024
+    CIRCLE_MIN_SAMPLE_US = 10
+    CIRCLE_HOST_SLOT_US = 200
+
+    def set_circle(self, r=None, cx=None, cy=None, rx=None, ry=None,
+                   points=100, period_us=None, freq_hz=None, turns=0,
+                   trigger_every=0, phase_deg=0.0, r2=None, rx2=None, ry2=None,
+                   line_trigger=False, laser_gate=False, trig_width_us=10,
+                   bits=None, timeout=1):
+        """
+        Start a circle (ring) scan: the beam turns around (cx, cy) without a
+        pause between turns (ring TIRF, spinning spot).
+
+        Args:
+            r: radius (DAC counts); or rx and ry for an ellipse (axis gains differ)
+            cx, cy: centre (default: middle of the DAC range)
+            points: samples per turn (8-1024, default 100)
+            period_us: one turn in microseconds; or freq_hz (default 5000 us = 200 Hz).
+                The firmware takes a 200 us host slot out of every turn, so
+                (period_us - 200) / points must be >= 10 us.
+            turns: number of turns, 0 = until stopped
+            trigger_every: pulse on the frame pin every n turns (camera trigger), 0 = none
+            phase_deg: start angle
+            r2 (or rx2, ry2): radius used on every other frame (needs trigger_every),
+                e.g. the second laser line in alternate frames
+            line_trigger: pulse on the line pin at every turn start
+            laser_gate: drive the galvo laser pin HIGH while circling
+            trig_width_us: width of the marker pulses (capped at half a sample)
+            bits: unit of cx, cy and the radii (default 12 = 0..4095)
+            timeout: request timeout in seconds
+
+        sends:
+            {"task": "/galvo_act", "circle": {"cx": 2048, "cy": 2048, "rx": 300, "ry": 300,
+             "points": 100, "period_us": 5000, "turns": 0, "trigger_every": 0, ...}}
+
+        Example:
+            >>> galvo.set_circle(r=300, freq_hz=200, trigger_every=10)
+        """
+        nbits = 12 if bits is None else int(bits)
+        if not 1 <= nbits <= 16:
+            raise ValueError("bits must be 1..16")
+        vmax = (1 << nbits) - 1
+        centre = (vmax + 1) // 2
+        cx = centre if cx is None else cx
+        cy = centre if cy is None else cy
+        rx = r if rx is None else rx
+        ry = r if ry is None else ry
+        rx2 = r2 if rx2 is None else rx2
+        ry2 = r2 if ry2 is None else ry2
+        if not rx and not ry:
+            raise ValueError("give r (or rx and ry) > 0")
+        rx, ry = rx or 0, ry or 0
+        rx2, ry2 = rx2 or 0, ry2 or 0
+        for name, c, rad in (("x", cx, rx), ("y", cy, ry), ("x (r2)", cx, rx2), ("y (r2)", cy, ry2)):
+            if rad < 0 or c - rad < 0 or c + rad > vmax:
+                raise ValueError(f"circle leaves the DAC range in {name}: centre {c}, radius {rad}")
+        if not self.CIRCLE_MIN_POINTS <= points <= self.CIRCLE_MAX_POINTS:
+            raise ValueError(f"points must be {self.CIRCLE_MIN_POINTS}..{self.CIRCLE_MAX_POINTS}")
+        if period_us is None:
+            period_us = 1e6 / freq_hz if freq_hz else 5000
+        period_us = int(round(period_us))
+        if (period_us - self.CIRCLE_HOST_SLOT_US) / points < self.CIRCLE_MIN_SAMPLE_US:
+            raise ValueError("too fast: (period_us - 200) / points must be >= 10 us")
+        if (period_us - self.CIRCLE_HOST_SLOT_US) / points > 1e6:
+            raise ValueError("too slow: more than 1 s per sample")
+        if (rx2 or ry2) and not trigger_every:
+            raise ValueError("r2 alternates at frame starts: give trigger_every > 0")
+
+        path = '/galvo_act'
+        payload = {
+            "task": path,
+            "circle": {
+                "cx": int(round(cx)), "cy": int(round(cy)),
+                "rx": int(round(rx)), "ry": int(round(ry)),
+                "rx2": int(round(rx2)), "ry2": int(round(ry2)),
+                "points": int(points),
+                "period_us": period_us,
+                "turns": int(turns),
+                "trigger_every": int(trigger_every),
+                "phase_deg": float(phase_deg),
+                "line_trigger": bool(line_trigger),
+                "laser_gate": bool(laser_gate),
+                "trig_width_us": int(trig_width_us),
+            }
+        }
+        if bits is not None:
+            payload["bits"] = nbits
+        return self._parent.post_json(path, payload, timeout=timeout)
+
+    def stop_circle(self, timeout=1):
+        """Stop a circle scan (same as stop_galvo_scan)."""
+        return self.stop_galvo_scan(timeout=timeout)
+
     def stop_galvo_scan(self, timeout=1):
         """
         Stop galvo scanner

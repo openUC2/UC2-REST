@@ -341,6 +341,10 @@ class AsyncUC2Client:
         """Configure and start a galvo scan (see ``Galvo.set_galvo_scan`` kwargs)."""
         return await asyncio.to_thread(lambda: self._client.galvo.set_galvo_scan(**kwargs))
 
+    async def galvo_circle(self, **kwargs: Any) -> Any:
+        """Start a circle (ring) scan (see ``Galvo.set_circle`` kwargs)."""
+        return await asyncio.to_thread(lambda: self._client.galvo.set_circle(**kwargs))
+
     async def galvo_stop(self) -> Any:
         """Stop any active galvo scan."""
         return await asyncio.to_thread(self._client.galvo.stop_galvo_scan)
