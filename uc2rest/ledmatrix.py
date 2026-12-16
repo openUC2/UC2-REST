@@ -2,14 +2,35 @@ import numpy as np
 
 gTimeout = 2
 
+
+def _reply(frames):
+    """The {"return": ...} frame of an LED command; None without one (timeout, not connected)."""
+    if not isinstance(frames, list):
+        return None
+    return next((f for f in frames if isinstance(f, dict) and "return" in f), None)
+
+
 class LedMatrix(object):
-    def __init__(self, parent, NLeds=64):
+    def __init__(self, parent, NLeds=64, node=None, Nx=None, Ny=None):
         """
         This class handles sending JSON commands for controlling a NeoPixel or LED matrix device.
         The 'parent' is assumed to be an object providing post_json(...) and get_json(...) methods.
+
+        node: CAN node id of the LED board this object drives, for a second board next to the
+            lamp (see UC2Client.get_led). None: the LEDs the connected board owns or routes to.
+        Nx, Ny: columns and rows if the LEDs are not a square, e.g. Nx=41, Ny=1 for a strip.
         """
+        if Nx and Ny:
+            NLeds = Nx * Ny
         self.NLeds = NLeds
         self.Nx = self.Ny = int(np.sqrt(NLeds)) if NLeds > 0 else 8
+        if Nx and Ny:
+            self.Nx, self.Ny = Nx, Ny
+
+        self.node = node
+        # Only with a node: did its board confirm the last command? None: not waited for.
+        self.confirmed = None
+        self._masterForwards = False
 
         # We assume the pattern is binary (0 or 1) for an NxN grid, stored in ledpattern NxN or flattened.
         # We store an RGB for each LED if needed. -1 indicates "unset" or no color assigned.
@@ -33,6 +54,50 @@ class LedMatrix(object):
         }
 
         self.currentLedArrayMode = "full"
+
+    ######################################################################################################
+    # TRANSPORT
+    ######################################################################################################
+
+    def _post(self, payload, getReturn=True, timeout=gTimeout):
+        """Send one LED command, with "node" if this object drives a board of its own."""
+        path = "/ledarr_act"
+        if self.node is None:
+            return self._parent.post_json(path, payload, getReturn=getReturn, timeout=timeout)
+
+        self.confirmed = None
+        if not self._masterForwards and not self._probeMaster():
+            self.confirmed = False
+            return f"LED board at CAN node {self.node} not addressed"
+        r = self._parent.post_json(path, {**payload, "node": self.node}, getReturn=getReturn,
+                                   timeout=timeout, accept=lambda f: "return" in f)
+        if getReturn and timeout > 0 and not isinstance(r, int):
+            reply = _reply(r)
+            if reply is not None:
+                self._masterForwards = "node" in reply
+            self.confirmed = self._masterForwards and reply is not None and reply["return"] > 0
+            if not self.confirmed:
+                self._parent.logger.warning(f"The LED board at CAN node {self.node} did not answer")
+        return r
+
+    def _probeMaster(self):
+        """Does the connected board know "node"? Firmware from before 2026-12 ignores the key and
+        would switch the lamp instead. So the question is a command without LEDs, which changes
+        nothing anywhere. Only the new firmware names the node in its reply; the old one answers
+        without a qid, which ends in a timeout here."""
+        path = "/ledarr_act"
+        # 0.9 s: without a reply, sendMessage gives up by itself after 1 s and then also drops the
+        # reply of the next command
+        r = self._parent.post_json(path, {"task": path, "node": self.node},
+                                   timeout=0.9, accept=lambda f: "return" in f)
+        if isinstance(r, int):
+            return True  # not connected or simulated: nothing is listening
+        self._masterForwards = "node" in (_reply(r) or {})
+        if not self._masterForwards:
+            self._parent.logger.error(
+                f"LED board at CAN node {self.node}: the CAN master did not confirm that it can address "
+                "it, so nothing was sent. Its firmware is probably from before 2026-12: please update it.")
+        return self._masterForwards
 
     ######################################################################################################
     # BASE / LEGACY METHODS
@@ -83,7 +148,7 @@ class LedMatrix(object):
             }
         }
 
-        r = self._parent.post_json(path, payload, getReturn=getReturn, timeout=timeout)
+        r = self._post(payload, getReturn=getReturn, timeout=timeout)
         if not getReturn or timeout == 0:
             r = {"success": 1}
         self.currentLedArrayMode = "array"
@@ -107,7 +172,7 @@ class LedMatrix(object):
             }
         }
 
-        r = self._parent.post_json(path, payload, getReturn=getReturn, timeout=timeout)
+        r = self._post(payload, getReturn=getReturn, timeout=timeout)
         if not getReturn or timeout == 0:
             r = {"success": 1}
         self.currentLedArrayMode = "full"
@@ -132,7 +197,7 @@ class LedMatrix(object):
             }
         }
 
-        r = self._parent.post_json(path, payload, getReturn=getReturn, timeout=timeout)
+        r = self._post(payload, getReturn=getReturn, timeout=timeout)
         if not getReturn or timeout == 0:
             r = {"success": 1}
         self.currentLedArrayMode = "single"
@@ -235,7 +300,7 @@ class LedMatrix(object):
                 "action": "off"
             }
         }
-        r = self._parent.post_json(path, payload, getReturn=getReturn, timeout=timeout)
+        r = self._post(payload, getReturn=getReturn, timeout=timeout)
         return r
 
     def send_LEDMatrix_halves(self, region="left", intensity=(255,255,255), getReturn=True, timeout=gTimeout):
@@ -257,7 +322,7 @@ class LedMatrix(object):
                 "b": int(intensity[2])
             }
         }
-        r = self._parent.post_json(path, payload, getReturn=getReturn, timeout=timeout)
+        r = self._post(payload, getReturn=getReturn, timeout=timeout)
         return r
 
     def send_LEDMatrix_rings(self, radius=4, intensity=(255,255,255), getReturn=True, timeout=gTimeout):
@@ -279,7 +344,7 @@ class LedMatrix(object):
                 "b": int(intensity[2])
             }
         }
-        r = self._parent.post_json(path, payload, getReturn=getReturn, timeout=timeout)
+        r = self._post(payload, getReturn=getReturn, timeout=timeout)
         return r
 
     def send_LEDMatrix_circles(self, radius=4, intensity=(255,255,255), getReturn=True, timeout=gTimeout):
@@ -301,7 +366,7 @@ class LedMatrix(object):
                 "b": int(intensity[2])
             }
         }
-        r = self._parent.post_json(path, payload, getReturn=getReturn, timeout=timeout)
+        r = self._post(payload, getReturn=getReturn, timeout=timeout)
         return r
 
     def send_LEDMatrix_status(self, status="idle"):
@@ -320,5 +385,5 @@ class LedMatrix(object):
                 "status": status
             }
         }
-        r = self._parent.post_json(path, payload)
+        r = self._post(payload, timeout=1)
         return r

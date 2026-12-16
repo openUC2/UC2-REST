@@ -189,6 +189,18 @@ class UC2Client(object):
         return self.serial.post_json(path, payload, getReturn=getReturn, nResponses=nResponses, timeout=timeout,
                                      accept=accept)
 
+    def get_led(self, node, Nx=8, Ny=8):
+        """An LED board with its own CAN node id, next to the lamp in self.led. It has the same
+        methods, e.g. the light strip of the overview camera (41 LEDs, node 31):
+
+            strip = client.get_led(node=31, Nx=41, Ny=1)
+            strip.send_LEDMatrix_full((255, 255, 255))
+            strip.confirmed     # True: the board has switched, False: no answer
+            strip.send_LEDMatrix_off()
+
+        Needs a CAN master with firmware from 2026-12 or later."""
+        return LedMatrix(self, node=node, Nx=Nx, Ny=Ny)
+
     def get_json(self, path, getReturn=True, timeout=1):
         if self.is_serial or self.isPyScript:
             if timeout <= 0:

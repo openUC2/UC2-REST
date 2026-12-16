@@ -52,6 +52,7 @@ esp.laser.set_laser(channel="G", value=255)
 |-----------------|---------------------------------------|--------------------------------------|
 | `motor`         | X/Y/Z/θ stages                        | `move_x / move_xy`, `setup_motor`    |
 | `led`           | 8×8 RGB LED matrix                    | `setPattern`, `send_LEDMatrix_rings` |
+| `get_led(node)` | further LED boards on the CAN bus     | as `led`, e.g. `get_led(31, Nx=41, Ny=1)` |
 | `laser`         | 3‑channel RGB or IR lasers            | `set_laser`, `set_servo`             |
 | `galvo`         | Analogue DAC & 2‑axis scanner         | `set_dac`, `set_scanner_pattern`     |
 | `gripper`       | Micro‑gripper (servo)                 | `open`, `close`                      |
