@@ -85,6 +85,7 @@ class Motor(object):
         self._strobesweep_callbacks = []
         self._strobesweep_axis = 1
         self._strobesweep_running = False
+        self._isDcBoard = False     # see is_dc_board()
         self._modules = None
         self._modules_event = threading.Event()
         # move motor to wake them up #FIXME: Should not be necessary!
@@ -759,6 +760,67 @@ class Motor(object):
             self._parent.serial.breakCurrentCommunication()
         r = self._parent.post_json(path, payload, getReturn=False, timeout=0)
         return r
+
+    # ========================================================================
+    # DC motors: the openUC2 XIAO microscopy board
+    # (github.com/youseetoo/openuc2-seeed-xiaos3-microscopy-board, from 2026-12-08)
+    #
+    # Two H-bridges, stepperid 0 and 1. The board speaks the same /motor_act, but there
+    # "speed" is the PWM duty (0..1023) and "position" the on-time in ms, whose sign is the
+    # direction. move_stepper()/move_forever() compute with steps: their timeouts are wrong
+    # here and move_forever() cannot run backwards. Use run_dc() and get_dc().
+    # ========================================================================
+    DC_BOARD_PINDEF = "xiao_microscopy_board"
+
+    def is_dc_board(self):
+        '''True when this client's board is the XIAO microscopy board (read from /state_get;
+        a positive answer is remembered).'''
+        if not self._isDcBoard:
+            info = self._parent.state.get_firmware_info(timeout=1)
+            self._isDcBoard = str(info.get("pindef", "")).startswith(self.DC_BOARD_PINDEF)
+        return self._isDcBoard
+
+    def run_dc(self, axis="A", duty=1023, on_time_ms=None, timeout=1):
+        '''
+        Run a DC motor of the XIAO microscopy board; returns at once.
+        axis: "A"/0 or "X"/1.
+        duty: PWM duty -1023..1023, negative runs backwards, 0 stops the motor.
+        on_time_ms: the board itself stops the motor after this time; None runs until
+            run_dc(axis, 0). A later call replaces a running one.
+        Returns True when the board acknowledged the command, False when no answer came.
+        Raises RuntimeError on any other board, where the same command would move a stage axis
+        by on_time_ms steps.
+        '''
+        i = self.axis_id(axis)
+        if i > 1:
+            raise ValueError(f"the XIAO microscopy board has motors 0 and 1, not {i}")
+        duty = int(round(duty))
+        if abs(duty) > 1023:
+            raise ValueError(f"duty {duty} outside -1023..1023")
+        if not self.is_dc_board():
+            raise RuntimeError("DC motor commands need the openUC2 XIAO microscopy board; "
+                               "this is another board, or it does not answer")
+        sign = (1 if duty >= 0 else -1) * int(self.direction[i])
+        stepper = {"stepperid": i, "speed": abs(duty), "position": 0}
+        if duty != 0 and on_time_ms is None:
+            stepper.update(isforever=1, position=sign)
+        elif duty != 0:
+            stepper["position"] = sign * abs(int(round(on_time_ms)))
+        self._usedIds.add(i)
+        r = self._parent.post_json("/motor_act", {"task": "/motor_act", "motor": {"steppers": [stepper]}},
+                                   getReturn=True, nResponses=1, timeout=timeout,
+                                   accept=lambda x: isinstance(x, dict) and x.get("success") == 1)
+        return isinstance(r, list)
+
+    def get_dc(self, axis="A", timeout=1):
+        '''{"on_time_ms": signed ms the motor ran since the board started, "isDone": False while
+        it runs} of a DC motor of the XIAO microscopy board, or None when no answer came.'''
+        i = self.axis_id(axis)
+        reply = self._post_motor_get({"task": "/motor_get"}, timeout)
+        for s in reply.get("motor", {}).get("steppers", []):
+            if s.get("stepperid") == i and "position" in s:
+                return {"on_time_ms": s["position"] * int(self.direction[i]), "isDone": bool(s.get("isDone", 1))}
+        return None
 
     def compute_travel_time(self, steps, max_speed, acceleration):
         import math

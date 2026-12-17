@@ -1,5 +1,6 @@
 import serial
 import json
+import os
 import queue
 import threading
 import time
@@ -108,8 +109,10 @@ class Serial:
         :return: Portinformationen oder None, wenn der Port nicht gefunden wurde
         """
         available_ports = list_ports.comports()
+        # /dev/serial/by-id/... (one fixed board) links to the tty that list_ports knows
+        real_name = os.path.realpath(port_name) if port_name.startswith("/dev/") else port_name
         for port in available_ports:
-            if port.device == port_name:
+            if port.device in (port_name, real_name):
                 return port  # Gibt die Portinformationen zurück
         return None  # Port nicht gefunden
 
@@ -134,6 +137,9 @@ class Serial:
                 port = self.get_port_info(port)
                 if port is None:
                     raise ValueError("Port not found")
+                # ttyACM0/ttyACM1 swap when boards are re-plugged: device_id decides
+                if not self._portMatchesDeviceId(port):
+                    raise ValueError(f"{port.device} is not the board with device_id {self.device_id}")
 
             for i in range(2): # not good, but sometimes it  needs a second attempt
                 isUC2 = self.tryToConnect(port, baudrate=self.baudrate, reset=reset)
@@ -380,6 +386,13 @@ class Serial:
                 if mReadline.decode('utf-8').strip() == "++" or mReadline.decode('utf-8').strip().find("++")>=0:
                     self._freeSerialBuffer(ser)
                     return True
+                if mReadline.startswith(b'{"task":"/state_get"') and b'"return":1' in mReadline:
+                    # bare echo instead of a ++/json/-- reply: nothing here could read its answers
+                    self._logger.error(
+                        f"The board on {getattr(ser, 'port', '?')} runs an openUC2 XIAO microscopy board "
+                        "firmware from before 2026-12-08, which has no readable replies: update it "
+                        "(youseetoo/openuc2-seeed-xiaos3-microscopy-board)")
+                    return False
             except Exception as e:
                 self._logger.error("Error in checkFirmware: "+str(e))
         return False
