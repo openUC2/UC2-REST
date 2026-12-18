@@ -44,6 +44,8 @@ class Display(object):
             self._parent.serial.register_callback(self._callback_display, pattern="display")
 
     def _callback_display(self, data):
+        if "node" in data:   # a display node's state, read through the master: not this board's
+            return
         state = data.get("display")
         if isinstance(state, dict):
             self._state = state
@@ -116,6 +118,14 @@ class Display(object):
     def set_contrast(self, contrast=143):
         """Brightness 0-255 (default 143). Lower values spare the OLED. Stored on the ESP."""
         return self._act({"contrast": int(max(0, min(255, contrast)))})
+
+    # ── LED panel display node ──────────────────────────────────────────────
+
+    def panel(self, node=32):
+        """The LED panel display (64 x 32, uc2rest.ledpanel.LedPanel) on CAN node ``node``,
+        reached through this board as the CAN master; node=None when this board is the panel."""
+        from .ledpanel import LedPanel
+        return LedPanel(self, node)
 
     # ── internal ─────────────────────────────────────────────────────────────
 
