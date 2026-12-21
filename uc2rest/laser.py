@@ -161,6 +161,33 @@ class Laser(object):
             return r
         return None
 
+    def test_strobe(self, channel, flashes=10, width_us=10, period_ms=100, timeout=None):
+        """Bench-test the strobe of a logical laser id: `flashes` single flashes, then off.
+
+        {"task":"/laser_act","LASERid":channel,"strobe":{"test":n,"widthUs":..,"periodMs":..}}
+        The illumination node clamps width and duty to its own limits (overdrive
+        board: 20 us, 1 %), so no request can damage the LED. Refused while a
+        strobe is on (e.g. during a sweep). The firmware blocks for
+        flashes * period_ms (at most 10 s). Returns the answer as set_strobe;
+        "count" is the number of flashes the node produced.
+        """
+        path = "/laser_act"
+        payload = {
+            "task": path,
+            "LASERid": int(channel),
+            "strobe": {"test": int(flashes), "widthUs": int(width_us), "periodMs": int(period_ms)},
+        }
+        if timeout is None:
+            timeout = 2.0 + min(flashes * period_ms, 10000) / 1000.0
+        r = self._parent.post_json(path, payload, timeout=timeout)
+        if isinstance(r, list):
+            for item in r:
+                if isinstance(item, dict) and "strobe" in item:
+                    return item
+        if isinstance(r, dict) and "strobe" in r:
+            return r
+        return None
+
     def set_laserpin(self, laserid=1, laserpin=0):
         path = '/laser_set'
         
