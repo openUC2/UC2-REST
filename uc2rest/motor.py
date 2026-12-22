@@ -24,6 +24,7 @@ class Motor(object):
 
         # Every per-axis array is indexed by firmware stepperid.
         self.nMotors = len(AXIS_NAMES)
+        self.homed = {}        # stepperid -> the board's "homed" flag of the last /motor_get
         # axis name -> stepperid; add or remap names with set_axis_ids()
         self.axisIds = {name: i for i, name in enumerate(AXIS_NAMES)}
         # ids that stop() without an axis addresses. The firmware does not bounds-check
@@ -1205,6 +1206,10 @@ class Motor(object):
         reported = {}
         for istepper in r.get("motor", r).get("steppers", []) if isinstance(r, dict) else []:
             stepperID = istepper.get("stepperid", -1)
+            if 0 <= stepperID < self.nMotors and "homed" in istepper:
+                # the board's own word: False after it restarted without homing, whatever
+                # the position register says (ImSwitch then trusts no turret slot)
+                self.homed[stepperID] = bool(istepper["homed"])
             if 0 <= stepperID < self.nMotors and "position" in istepper:
                 # phys = hw_steps * stepSize * direction (apply wiring sign at boundary)
                 reported[stepperID] = _position[stepperID] = (

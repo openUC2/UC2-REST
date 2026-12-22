@@ -600,10 +600,14 @@ class Serial:
             command = json.loads(command)
         identifier = self._generate_identifier()
         command["qid"] = identifier # TODO: we should switch to UUID or hash or something an
-        # in case we have the turnaround of the identifier, we need to clear the old responses
+        # in case we have the turnaround of the identifier, we need to clear the old responses,
+        # and the "wrong command" mark of the qid's last use: the firmware's generic error reply
+        # {"qid": -1} was filed under -1 and stayed, so every 254 commands the one with qid 1
+        # returned "Wrong Command" at once - a blocking move did not wait (FRAME, 2026-12-22)
         with self.lock:
             if identifier in self.responses:
                 del self.responses[identifier]
+            self.responses.pop(-identifier, None)
             self.responses[identifier] = []
         try:
             json_command = json.dumps(command)+"\n"
@@ -672,6 +676,7 @@ class Serial:
                         del self.responses[identifier]
                         return returnMessage
                 if -identifier in self.responses:
+                    del self.responses[-identifier]
                     self._logger.debug("You have sent the wrong command!")
                     return "Wrong Command"
             isTimeout = time.time()-t0>self.timeReturnReceived
