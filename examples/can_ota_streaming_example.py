@@ -82,8 +82,7 @@ def main():
         can_id=canid,
         firmware_path=firmware,
         progress_callback=progress_callback,
-        status_callback=status_callback,
-        baud=baud
+        status_callback=status_callback
     )
     
     elapsed = time.time() - start_time
