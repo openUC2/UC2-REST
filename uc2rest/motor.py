@@ -379,8 +379,9 @@ class Motor:
         return move
 
     def _look_after(self, move):
-        """The end of a motion is overdue: is it over?"""
-        self._settle(move, self._ask())
+        """The end of a motion is overdue: is it over? A computer that is busy for a second does not
+        make the board "gone"."""
+        self._settle(move, self._ask(LOOK_S))
 
     def _settle(self, move, reply):
         """The board sends the end of a motion before a reply to /motor_get that says it is over."""
@@ -403,7 +404,7 @@ class Motor:
 
     def scan(self, xstart=None, xstep=0, nx=1, ystart=None, ystep=0, ny=1, zstart=None, zstep=0, nz=1, coordinates=None,
              tsettle=5, tExposure=50, tTrig=1, illumination=(), led=0, speed=20000, acceleration=ACCELERATION,
-             zicZac=True, nonstop=False, wait=False, on_end=None, unless=None):
+             zicZac=True, nonstop=False, host_trigger=False, wait=False, on_end=None, unless=None):
         """The board goes from place to place (axes X, Y and Z) and triggers the camera. Returns a Move;
         its result has "frames", the number of pictures triggered.
 
@@ -417,12 +418,15 @@ class Motor:
         illumination, led: brightness of the lasers 0 to 4 and of the LED array; one picture with each
             that is above 0, or one without any.
         nonstop: does not stop in a row but triggers on the way. Without light and Z.
-        The first move that does not get where it should ends the scan.
+        host_trigger: for a camera without a cable to the board. Trigger it when "cam" comes, then call
+            scan_triggered(): until then the stage stands and the light is on, and tExposure begins.
+        The first move that does not get where it should ends the scan, and so does a light that does
+        not switch.
         """
         names = {"x": 1, "y": 2, "z": 3}        # the firmware scans with these stepperids, whatever we call them
         request = {"tPre": tsettle, "tTrig": tTrig, "tPost": tExposure, "speed": int(speed), "acceleration": int(acceleration),
                    "illumination": (list(illumination or ()) + [0] * 5)[:5], "led": int(led or 0),
-                   "zicZac": int(zicZac), "nonstop": int(nonstop)}
+                   "zicZac": int(zicZac), "nonstop": int(nonstop), "hostTrigger": int(host_trigger)}
         if coordinates:
             request["coordinates"] = [{name: self._steps(names[name], value) for name, value in place.items()}
                                       for place in coordinates]
@@ -439,6 +443,10 @@ class Motor:
         if wait:
             move.wait()
         return move
+
+    def scan_triggered(self, frame):
+        """The host has triggered the camera for this frame of a scan with host_trigger."""
+        self._serial.request({"task": "/motor_act", "stagescan": {"triggered": int(frame)}}, ANSWER_S)
 
     def stop_scan(self):
         """Stops the scan or the sweep that runs, and its axes."""

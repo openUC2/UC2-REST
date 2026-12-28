@@ -5,6 +5,7 @@ Run: python -m unittest tests.test_scan  (from the repo root)
 import queue
 import time
 import unittest
+from unittest import mock
 
 from uc2rest import Refused, UC2Client
 from uc2rest.simulated import SimulatedBoard
@@ -68,6 +69,46 @@ class Scan(unittest.TestCase):
         move = self.scan(xstart=0, xstep=10, nx=2, illumination=(0, 100, 200), led=30, wait=True)
         self.assertEqual(move.result["frames"], 6)
         self.assertEqual((self.board.requests[-1]["stagescan"]["illumination"], self.sent()["led"]), ([0, 100, 200, 0, 0], 30))
+
+    def test_waits_for_a_host_that_triggers_the_camera(self):
+        """It is late now and then: the stage stands until then, and exposes for the whole time after."""
+        late, triggered = {1: 0.2}, []
+
+        def trigger(info):
+            time.sleep(late.get(info["frame"], 0))
+            triggered.append((self.board.axes[1].now(), time.monotonic()))
+            self.motor.scan_triggered(info["frame"])
+        self.client.camera_trigger.register_callback("camera", trigger)
+        move = self.scan(xstart=0, xstep=100, nx=3, tExposure=50, host_trigger=True, wait=True)
+        self.assertEqual((move.end, move.result["frames"]), ("reached", 3))
+        self.assertEqual([x for x, _ in triggered], [0, 100, 200])
+        self.assertGreater(min(b - a for (_, a), (_, b) in zip(triggered, triggered[1:])), 0.05)
+
+    @mock.patch("uc2rest.simulated.HOST_S", 0.05)
+    def test_ends_when_the_host_does_not_trigger(self):
+        move = self.scan(xstart=0, xstep=100, nx=3, host_trigger=True, wait=True)
+        self.assertEqual((move.end, move.result["frames"], move.result["message"]),
+                         ("error", 1, "the host did not trigger the camera for frame 0"))
+
+    def test_ends_at_a_light_that_does_not_switch(self):
+        def laser(request):
+            asked.append((request["LASERid"], request["LASERval"]))
+            return {"ok": 0, "error": "unreachable", "message": "node 30 does not answer"} if len(asked) == 6 else {}
+        asked = []
+        self.board.answers["/laser_act"] = laser
+        move = self.scan(xstart=0, xstep=100, nx=3, illumination=(0, 5, 0, 7), wait=True)
+        self.assertEqual((move.end, move.result["frames"], move.result["message"]), ("error", 3, "node 30 does not answer"))
+        self.assertEqual(asked, [(1, 5), (1, 0), (3, 7), (3, 0), (1, 5), (1, 0)])
+
+    @mock.patch("uc2rest.motor.LOOK_S", 2)
+    def test_goes_on_while_the_board_or_the_computer_is_slow(self):
+        def slow(request):
+            time.sleep(1.2)
+            return {"scan": 1, "steppers": []}
+        self.board.answers["/motor_get"] = slow
+        move = self.scan(xstart=0, xstep=100, nx=2, tExposure=2000)
+        self.assertEqual(move.wait(), "reached")
+        self.assertIn("/motor_get", [request["task"] for request in self.board.requests[-2:]])
 
     def test_busy(self):
         first = self.scan(xstart=0, xstep=100, nx=5, tExposure=20)

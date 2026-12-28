@@ -20,6 +20,7 @@ TASKS = {f"/{name}" for name in (
     "digitalout_act i2c_act i2c_get fan_act fan_get heat_act heat_get temp_act temp_get display_act "
     "display_get ptz_act ptz_get tmc_act tmc_get message_get bt_scan bt_connect bt_disconnect bt_remove "
     "bt_paireddevices").split()}
+HOST_S = 5.0            # so long a scan waits for a host that triggers the camera
 
 
 class _Refusal(Exception):
@@ -309,6 +310,10 @@ class SimulatedBoard:
                     a.guarded = bool(s["enabled"])
         for key, run in (("stagescan", self._stage_scan), ("strobesweep", self._sweep)):
             if key in request:
+                if "triggered" in request[key]:
+                    if self._scan and self._scan.get("asked") == request[key]["triggered"]:
+                        self._scan.update(asked=None, due=time.monotonic())
+                    return {}
                 if request[key].get("stopped"):
                     return self._stop(self._scan["axes"]) if self._scan else {}
                 return run(request["qid"], request[key])
@@ -349,18 +354,35 @@ class SimulatedBoard:
 
     def _stage_scan(self, qid, s):
         places = list(self._places(s))
-        lights = max(1, sum(value > 0 for value in s.get("illumination", ())) + (s.get("led", 0) > 0))
+        lights = [({"task": "/laser_act", "LASERid": i, "LASERval": value}, {"task": "/laser_act", "LASERid": i, "LASERval": 0})
+                  for i, value in enumerate(s.get("illumination", ())) if value > 0]
+        if s.get("led", 0) > 0:
+            lights.append(({"task": "/ledarr_act", "led": {"action": "fill", **dict.fromkeys("rgb", s["led"])}},
+                           {"task": "/ledarr_act", "led": {"action": "off"}}))
         fields = {"frames": 0}
+
+        def switch(request):
+            answer = self._answer(request) if request else {}
+            if "error" in answer:
+                raise _Refusal("error", answer["message"])
 
         def steps():        # yields a place to go to, or seconds to wait
             for place in places:
                 if (yield place) != "reached":
                     return
-                for _ in range(lights):
+                for on, off in lights or [(None, None)]:
+                    switch(on)
                     yield s.get("tPre", 0) / 1000
-                    self._send({"event": "cam", "frame": fields["frames"]})
+                    frame = fields["frames"]
                     fields["frames"] += 1
+                    self._send({"event": "cam", "frame": frame})
+                    if s.get("hostTrigger"):
+                        self._scan["asked"] = frame
+                        yield HOST_S
+                        if self._scan["asked"] is not None:
+                            raise _Refusal("error", f"the host did not trigger the camera for frame {frame}")
                     yield (s.get("tTrig", 1) + s.get("tPost", 0)) / 1000
+                    switch(off)
 
         return self._scan_start(qid, {axis for place in places for axis in place}, s.get("speed", 20000), steps(), fields)
 
