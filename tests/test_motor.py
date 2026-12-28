@@ -103,6 +103,13 @@ class Moves(Case):
         with self.assertRaisesRegex(NoAnswer, "have not reported"):
             self.motor.move({"X": 100}, absolute=False)
 
+    def test_a_stop_nobody_confirms(self):
+        self.motor.jog({"X": 1000, "Y": 1000})
+        self.board.nodes[11] = 0
+        with self.assertRaisesRegex(Refused, "axis 1 did not confirm"):
+            self.motor.stop()
+        self.assertIsNone(self.board.axes[2].motion)        # the others stand all the same
+
     def test_replaced(self):
         first = self.motor.move({"X": 100000, "Y": 500}, speed=20000, wait=False)
         second = self.motor.move({"X": 100}, wait=False)

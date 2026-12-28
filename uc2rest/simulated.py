@@ -290,6 +290,9 @@ class SimulatedBoard:
         for axis in axes:
             if self.axes[axis].motion:
                 self._finish(axis, "stopped")
+        for axis in axes:
+            if not self._there(axis):
+                raise _Refusal("unreachable", f"axis {axis} did not confirm the stop")
         return {"steppers": [{"stepperid": axis, "position": self.axes[axis].position} for axis in axes]}
 
     def _motor(self, request):
