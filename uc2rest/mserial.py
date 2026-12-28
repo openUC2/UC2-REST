@@ -382,7 +382,7 @@ class Serial:
         elif isinstance(line.get("state"), dict) and "identifier_name" in line["state"]:
             state = line["state"]       # the answer of a firmware from before protocol 3
             self._old = {"image": state.get("identifier_image"), "firmware": state.get("identifier_version"),
-                         "board": state.get("pindef")}
+                         "board": state.get("pindef"), "node": state.get("CAN_SLAVE")}
 
     def _answer(self, line):
         with self._table:

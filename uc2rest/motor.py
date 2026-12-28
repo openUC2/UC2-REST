@@ -245,13 +245,15 @@ class Motor:
 
     # ---- Motion -------------------------------------------------------------------------
 
-    def move(self, targets, speed=20000, acceleration=None, absolute=True, wait=True, timeout=None, on_end=None):
+    def move(self, targets, speed=20000, acceleration=None, absolute=True, wait=True, timeout=None, on_end=None, unless=None):
         """Moves axes together, {axis: position}. Returns the Move.
 
         absolute=False: by so much, from where the axis is going at the moment or stands.
         speed, acceleration: for all axes or {axis: value}.
         wait=False: comes back when the board has accepted it. timeout: see Move.wait().
         on_end: called with the Move when it is over.
+        unless: a function asked at the moment of sending; when it says True nothing is sent and the Move
+            has ended as "stopped". For a program with a Stop of its own, which calls stop() after it.
         Raises Refused when the board does not start it: nothing moves then.
         """
         targets = {self.axis_id(axis): value for axis, value in targets.items()}
@@ -271,7 +273,7 @@ class Motor:
                 {"stepperid": axis, "position": goal[axis], "speed": speeds[axis], "acceleration": accelerations[axis]}
                 for axis in goal]}}
 
-        move = self._start(list(targets), request, on_end)
+        move = self._start(list(targets), request, on_end, unless=unless)
         if wait:
             move.wait(timeout)
         return move
@@ -290,15 +292,15 @@ class Motor:
             raise NoAnswer(f"The motor boards of the axes {unknown} have not reported where they are")
         return {axis: base[axis] + steps for axis, steps in distances.items()}, base
 
-    def jog(self, speeds, acceleration=None, on_end=None):
+    def jog(self, speeds, acceleration=None, on_end=None, unless=None):
         """Turns axes until they are stopped, {axis: speed}; the sign of the speed is the direction."""
         speeds = {self.axis_id(axis): speed for axis, speed in speeds.items()}
         acceleration = self._each(acceleration)
         return self._start(list(speeds), lambda: ({}, LOOK_S, {"motor": {"steppers": [
             {"stepperid": axis, "isforever": 1, "speed": int(speed) * (1 if self._scale[axis] > 0 else -1),
-             "acceleration": int(acceleration(axis) or ACCELERATION)} for axis, speed in speeds.items()]}}), on_end)
+             "acceleration": int(acceleration(axis) or ACCELERATION)} for axis, speed in speeds.items()]}}), on_end, unless=unless)
 
-    def _start(self, axes, request, on_end, on_frames=None):
+    def _start(self, axes, request, on_end, on_frames=None, unless=None):
         """Sends a motion and returns its Move once the board has accepted it.
 
         request(): its goal in steps, the time it takes at most, and what to send. Called when no other
@@ -307,7 +309,7 @@ class Motor:
         stops = sum(self._stops[axis] for axis in axes)
 
         def stopped():
-            return sum(self._stops[axis] for axis in axes) != stops
+            return sum(self._stops[axis] for axis in axes) != stops or bool(unless and unless())
 
         with self._sending:
             goal, seconds, payload = request()
@@ -333,7 +335,8 @@ class Motor:
             "steppers": [{"stepperid": axis, "isStop": 1} for axis in axes]}}, ANSWER_S)
         return PerAxis(self.axis_id, {s["stepperid"]: self._units(s["stepperid"], s["position"]) for s in reply["steppers"]})
 
-    def home(self, axes, speed, direction, timeout=20, polarity=None, offset=0, hard=False, wait=True, on_end=None):
+    def home(self, axes, speed, direction, timeout=20, polarity=None, offset=0, hard=False, wait=True, on_end=None,
+             unless=None):
         """Drives axes to their end switch and calls that place 0. Returns the Move.
 
         Each value is for all axes or {axis: value}. Direction and offset are those of the motor:
@@ -360,7 +363,7 @@ class Motor:
             seconds = cycles * max(timeout(axis) for axis in axes) + LOOK_S
             return {axis: int(offset(axis)) for axis in axes}, seconds, {"home": {"steppers": entries}}
 
-        move = self._start(axes, request, on_end)
+        move = self._start(axes, request, on_end, unless=unless)
         if wait:
             move.wait()
         return move
@@ -387,7 +390,7 @@ class Motor:
 
     def scan(self, xstart=None, xstep=0, nx=1, ystart=None, ystep=0, ny=1, zstart=None, zstep=0, nz=1, coordinates=None,
              tsettle=5, tExposure=50, tTrig=1, illumination=(), led=0, speed=20000, acceleration=ACCELERATION,
-             zicZac=True, nonstop=False, wait=False, on_end=None):
+             zicZac=True, nonstop=False, wait=False, on_end=None, unless=None):
         """The board goes from place to place (axes X, Y and Z) and triggers the camera. Returns a Move;
         its result has "frames", the number of pictures triggered.
 
@@ -419,7 +422,7 @@ class Motor:
                 request[f"{name}Step"], request[f"n{name.upper()}"] = self._steps(names[name], step), int(n)
                 if start is not None or n > 1:
                     axes.append(names[name])
-        move = self._start(axes, lambda: (None, LOOK_S, {"stagescan": request}), on_end)
+        move = self._start(axes, lambda: (None, LOOK_S, {"stagescan": request}), on_end, unless=unless)
         if wait:
             move.wait()
         return move
@@ -431,7 +434,7 @@ class Motor:
         self._serial.request({"task": "/motor_act", "stagescan": {"stopped": 1}}, ANSWER_S)
 
     def sweep(self, axis, target, speed, period_us=33333, trig_us=100, laser=None, delay_us=None, width_us=None,
-              latch=True, report=16, acceleration=None, max_frames=0, on_frames=None, on_end=None):
+              latch=True, report=16, acceleration=None, max_frames=0, on_frames=None, on_end=None, unless=None):
         """Triggers the camera every period_us while one axis moves to the target, each picture with one
         short flash. Returns a Move; its result has "frames", "camera", "flashes", "positions", "latch"
         and "strobe" (main/src/motor/StrobeSweep.h of uc2-esp32).
@@ -450,7 +453,7 @@ class Motor:
             sweep["acceleration"] = int(acceleration)
         if delay_us is not None and width_us is not None:
             sweep["delayUs"], sweep["widthUs"] = int(delay_us), int(width_us)
-        return self._start([axis], lambda: (None, LOOK_S, {"strobesweep": sweep}), on_end, on_frames)
+        return self._start([axis], lambda: (None, LOOK_S, {"strobesweep": sweep}), on_end, on_frames, unless)
 
     def has_sweep(self):
         """This firmware can do sweep()."""

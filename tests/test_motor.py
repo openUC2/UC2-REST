@@ -207,10 +207,24 @@ class Stops(Case):
         self.assertNotIn("position", self.sent()[0])                # the Stop is the last thing that was sent
         self.motor.move({"X": 1000})                                # a later one is another matter
 
+    def test_a_program_that_stops_by_itself(self):
+        stopped = []
+        for start in (lambda **unless: self.motor.move({"X": 1000}, **unless),
+                      lambda **unless: self.motor.jog({"X": 1000}, **unless),
+                      lambda **unless: self.motor.home("X", 1000, -1, wait=False, **unless),
+                      lambda **unless: self.motor.scan(xstart=0, xstep=10, nx=3, **unless),
+                      lambda **unless: self.motor.sweep("X", 1000, 1000, **unless)):
+            sent = len(self.board.requests)
+            self.assertEqual(start(unless=lambda: True).end, "stopped")
+            self.assertEqual(len(self.board.requests), sent)
+            stopped.append(start(unless=lambda: False))
+            self.motor.stop()
+        self.assertTrue(all(move.wait(1) in ("reached", "stopped") for move in stopped))
+
     def test_race(self):
         """200 times a Stop from another thread, 0 to 5 ms after a move."""
         late, asked, start = 0, threading.Event(), self.motor._start
-        self.motor._start = lambda *args: (asked.set(), start(*args))[1]
+        self.motor._start = lambda *args, **kwargs: (asked.set(), start(*args, **kwargs))[1]
         for i in range(200):
             asked.clear()
             stopper = threading.Thread(target=lambda: (asked.wait(), time.sleep(random.uniform(0, 0.005)), self.motor.stop()))

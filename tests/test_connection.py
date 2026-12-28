@@ -112,6 +112,7 @@ class WhichBoard(unittest.TestCase):
             with self.assertRaisesRegex(FirmwareMismatch, "from before protocol 3.*tools/flash_frame.py") as caught:
                 self.connect({"/dev/ttyUSB0": SimulatedBoard(protocol=None)}, name)
             self.assertEqual(caught.exception.info["image"], "esp32_UC2_canopen_master_release.bin")
+            self.assertEqual(caught.exception.port, "/dev/ttyUSB0")
             self.assertEqual(self.closed, ["/dev/ttyUSB0"])
 
     def test_another_protocol(self):

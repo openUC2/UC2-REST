@@ -28,7 +28,7 @@ class Refused(UC2Error):
 
 
 class FirmwareMismatch(UC2Error):
-    """A UC2 board whose firmware speaks another protocol. info: what the board says it is."""
+    """A UC2 board whose firmware speaks another protocol. port: where it is; info: what it says it is."""
 
     def __init__(self, port, info):
         number = info.get("uc2")
@@ -38,4 +38,5 @@ class FirmwareMismatch(UC2Error):
             f"(image {info.get('image') or 'unknown'}, version {info.get('firmware') or 'unknown'}). "
             "Flash the firmware that belongs to this UC2-REST: in ImSwitch, System Update, Firmware, "
             "over a USB cable; without ImSwitch, tools/flash_frame.py of uc2-esp32.")
+        self.port = port
         self.info = info
