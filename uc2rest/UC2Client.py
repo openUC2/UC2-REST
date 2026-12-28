@@ -25,9 +25,7 @@ from .digitalin import DigitalIn
 from .gpio import GPIO
 from .ptz import PTZ
 from .i2c import I2C
-from .rotator import Rotator
 from .logger import Logger
-from .cmdrecorder import cmdRecorder
 from .temperature import Temperature
 from .fan import Fan
 from .display import Display
@@ -103,9 +101,6 @@ class UC2Client(object):
         # initialize state
         self.state = State(self)
 
-        # initialize cmdRecorder
-        self.cmdRecorder = cmdRecorder(self)
-        
         # initialize LED matrix
         self.led = LedMatrix(self, NLeds=NLeds)
 
@@ -123,9 +118,6 @@ class UC2Client(object):
         
         # initialize gripper
         self.gripper = Gripper(self)
-        
-        # initialize rotator
-        self.rotator = Rotator(self)
         
         # initiliaze homing
         self.home = Home(self)

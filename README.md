@@ -57,7 +57,6 @@ esp.laser.set_laser(channel="G", value=255)
 | `galvo`         | Analogue DAC & 2‑axis scanner         | `set_dac`, `set_scanner_pattern`     |
 | `gripper`       | Micro‑gripper (servo)                 | `open`, `close`                      |
 | `home`          | End‑stop homing routines              | `home_x`, `home_z`                   |
-| `rotator`       | Filter wheel or Dove prism            | `move`, `set_speed`                  |
 | `objective`     | Piezo objective positioner            | `move_z`, `calibrate`                |
 | `temperature`   | NTC digital temperature sensor        | `get_temperature`                    |
 | `analog`        | Arbitrary analogue outputs            | `set_voltage`                        |
