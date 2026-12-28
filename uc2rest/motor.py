@@ -63,6 +63,7 @@ class Move:
         self._motor = motor
         self._goal = goal           # axis: steps; {}: a jog; None: a scan
         self._seconds = seconds     # how long it takes at most, as far as we know
+        self._look = None           # when to ask the board next if it is over
         self._on_end = on_end
         self._on_frames = on_frames
         self._homing = homing
@@ -75,17 +76,17 @@ class Move:
         """Waits for the end and returns it.
 
         timeout: s; without one it waits as long as the axes move. Raises TimeoutError when they
-        still do after it, and NoAnswer when the board is gone.
+        still do after it, and NoAnswer when the board is gone. The board is asked only when the end
+        is overdue, so a loop may wait in short steps.
         """
-        look = time.monotonic() + self._seconds
+        if self._look is None:
+            self._look = time.monotonic() + self._seconds
         give_up = float("inf") if timeout is None else time.monotonic() + timeout
-        while not self._over.wait(max(0.0, min(look, give_up) - time.monotonic())):
-            self._motor._look_after(self)
-            now = time.monotonic()
-            if now >= give_up and not self._over.is_set():
+        while not self._over.wait(max(0.0, min(self._look, give_up) - time.monotonic())):
+            if time.monotonic() < self._look:
                 raise TimeoutError(f"The axes {self.axes} still move after {timeout:g} s")
-            if now >= look:
-                look = now + LOOK_S
+            self._motor._look_after(self)
+            self._look = time.monotonic() + LOOK_S
         if self.end is None:
             raise NoAnswer(f"The end of the motion is unknown: {self.result['lost']}")
         return self.end

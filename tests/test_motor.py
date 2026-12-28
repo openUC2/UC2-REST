@@ -125,6 +125,16 @@ class Moves(Case):
         with self.assertRaises(TimeoutError):
             self.motor.move({"X": 0}, speed=1000, timeout=0.05)
 
+    def test_waiting_in_short_steps_leaves_the_board_alone(self):
+        move = self.motor.move({"X": 4000}, speed=10000, wait=False)
+        asked = len(self.board.requests)
+        while move.end is None:
+            try:
+                move.wait(0.01)
+            except TimeoutError:
+                pass
+        self.assertEqual((move.end, len(self.board.requests)), ("reached", asked))
+
     def test_on_end(self):
         ends = queue.Queue()
 
