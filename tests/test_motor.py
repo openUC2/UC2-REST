@@ -327,6 +327,23 @@ class LostEnds(Case):
         self.motor.stop()
         self.assertEqual(self.wait(jog), "stopped")
 
+    def test_nobody_waits_for_it(self):
+        ends = queue.Queue()
+        move = self.motor.move({"X": 100}, wait=False, on_end=ends.put)
+        time.sleep(0.05)
+        with self.assertLogs("uc2rest", "WARNING"):
+            self.assertFalse(self.motor.state()["X"].moving)
+        self.assertEqual((move.end, self.motor.moving["X"]), ("reached", False))
+        self.assertIs(ends.get(timeout=2), move)
+        self.assertEqual(self.motor.move({"X": 50}, absolute=False, wait=False)._goal, {1: 150})
+
+    def test_a_scan_between_two_pictures_is_not_over(self):
+        scan = self.motor.scan(xstep=10, nx=2, tExposure=200)
+        time.sleep(0.1)
+        state = self.motor.state()
+        self.assertEqual((state["X"].moving, scan.end, self.motor.moving["X"]), (False, None, True))
+        self.motor.stop_scan()
+
     def test_a_move_that_still_runs(self):
         move = self.motor.move({"X": 8000}, speed=20000, wait=False)
         move._seconds = 0.05                                        # overdue, but the board says it moves

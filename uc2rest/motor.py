@@ -51,7 +51,7 @@ class Move:
 
     end: None while it runs, then "reached", "stopped", "limit", "replaced", "timeout" or "error"
         (DOCS/SERIAL_PROTOCOL.md of uc2-esp32).
-    positions: where its axes came to rest.
+    positions: where its axes came to rest; empty when a Stop came first and it was never sent.
     result: all that the board said at the end, for a scan also "frames" and "message".
     """
 
@@ -176,8 +176,9 @@ class Motor:
             return PerAxis(self.axis_id, {axis: bool(s.get("homed")) for axis, s in self._last.items()})
 
     def state(self, axes=None, timeout=1.0):
-        """Asks the board: an AxisState for every axis it can move, or for these."""
-        reply = self._serial.request({"task": "/motor_get"}, timeout)
+        """Asks the board: an AxisState for every axis it can move, or for these. A motion that is
+        over by that, and whose end got lost, ends here."""
+        reply = self._ask(timeout)
         wanted = None if axes is None else self._ids(axes)
         state = PerAxis(self.axis_id)
         for s in reply["steppers"]:
@@ -187,6 +188,14 @@ class Motor:
                     None if s["position"] is None else self._units(axis, s["position"]), bool(s["moving"]),
                     bool(s["homed"]), s["limit"] * (1 if self._scale[axis] > 0 else -1), bool(s["fresh"]))
         return state
+
+    def _ask(self, timeout=1.0):
+        with self._table:
+            started = set(self._running.values())
+        reply = self._serial.request({"task": "/motor_get"}, timeout)
+        for move in started:
+            self._settle(move, reply)
+        return reply
 
     def register_callback(self, key, callback):
         """callback(positions) whenever the board has reported new ones; a key has one callback."""
@@ -283,7 +292,7 @@ class Motor:
         with self._table:
             base = {axis: (self._running[axis]._goal or {}).get(axis) for axis in distances if axis in self._running}
         if None in [base.get(axis) for axis in distances]:
-            self._serial.request({"task": "/motor_get"})
+            self._ask()
             with self._table:
                 here = {axis: self._last.get(axis, {}).get("position") for axis in distances}
             base = {axis: here[axis] if base.get(axis) is None else base[axis] for axis in distances}
@@ -369,8 +378,11 @@ class Motor:
         return move
 
     def _look_after(self, move):
-        """The end of a motion is overdue: decides from what the board says now, if it is over."""
-        reply = self._serial.request({"task": "/motor_get"})
+        """The end of a motion is overdue: is it over?"""
+        self._settle(move, self._ask())
+
+    def _settle(self, move, reply):
+        """The board sends the end of a motion before a reply to /motor_get that says it is over."""
         steppers = {s["stepperid"]: s for s in reply["steppers"] if s["stepperid"] in move.axes}
         if (reply["scan"] if move._goal is None else any(s["moving"] for s in steppers.values())):
             return
