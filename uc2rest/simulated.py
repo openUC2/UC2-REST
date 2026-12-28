@@ -246,6 +246,8 @@ class SimulatedBoard:
         if a.motion:
             self._finish(axis, "replaced")
         a.motion = _Motion(a.position, goal, speed, word, group)
+        if goal != a.position:
+            a.limit = 0         # it leaves the switch
 
     def _finish(self, axis, word):
         a = self.axes[axis]
@@ -416,6 +418,8 @@ class SimulatedBoard:
             scan["word"] = "limit" if refusal.args[0] == "limit" else "error"
             scan["fields"]["message"] = refusal.args[1]
         self._scan = None
+        if scan["word"] != "reached":       # an earlier move may still run
+            self._stop(scan["axes"])
         self._end(scan["qid"], scan["word"], dict.fromkeys(scan["axes"]), **scan["fields"])
 
     def _run(self):

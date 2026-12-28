@@ -95,6 +95,14 @@ class Scan(unittest.TestCase):
         move = self.scan(xstart=0, xstep=100, nx=5, wait=True)
         self.assertEqual((move.end, move.result["frames"], move.positions["X"]), ("limit", 3, 250))
 
+    def test_stops_what_moved_before_when_it_cannot_go_on(self):
+        self.motor.set_hard_limits("Y", True)
+        self.motor.move({"Y": -20000}, speed=10**9)         # into the end switch
+        jog = self.motor.jog({"X": 1000})
+        self.assertEqual(self.scan(xstart=0, xstep=10, nx=2, ystart=-30000).wait(), "limit")
+        self.assertEqual(jog.wait(1), "stopped")
+        self.assertFalse(self.motor.state()["X"].moving)
+
     def test_sweep(self):
         frames = queue.Queue()
         self.motor.setup_motor("X", 0.5, direction=-1)
