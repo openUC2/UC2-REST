@@ -15,7 +15,7 @@ class LCDDisplay:
             "action": action,
             **kwargs
         }
-        return self._parent.post_json(self.path, payload, getReturn=isBlocking, nResponses=1, timeout=self.timeout)
+        return self._parent.post_json(self.path, payload, getReturn=isBlocking, timeout=self.timeout)
 
     def set_grating(self, perdiod, r=255, g=255, b=255, horizontal=True):
         # {"task":"/lcd_act", "action":"gratingh","period":3,"r":255,"g":255,"b":255}

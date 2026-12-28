@@ -1,6 +1,3 @@
-import time
-import json
-
 class Gripper(object):
     """
     Example Python class for controlling a gripper servo via JSON commands
@@ -9,8 +6,7 @@ class Gripper(object):
 
     def __init__(self, parent):
         """
-        parent: an object that handles the low-level post_json(path, payload, getReturn, timeout, nResponses)
-                similar to the 'Home' or 'Objective' parent in the template.
+        parent: the UC2Client
         """
         self._parent = parent
         self.timeout = 10  # default timeout for blocking commands
@@ -28,14 +24,11 @@ class Gripper(object):
             "task": path,
             "action": "close"
         }
-        # Possibly wait for the MCU response
-        nResponses = 1 if isBlocking else 0
         r = self._parent.post_json(
             path,
             payload,
             getReturn=isBlocking,
-            timeout=self.timeout if isBlocking else 0,
-            nResponses=nResponses
+            timeout=self.timeout
         )
         return r
 
@@ -49,13 +42,11 @@ class Gripper(object):
             "task": path,
             "action": "open"
         }
-        nResponses = 1 if isBlocking else 0
         r = self._parent.post_json(
             path,
             payload,
             getReturn=isBlocking,
-            timeout=self.timeout if isBlocking else 0,
-            nResponses=nResponses
+            timeout=self.timeout
         )
         return r
 
@@ -70,13 +61,11 @@ class Gripper(object):
             "action": "degree",
             "value": angle
         }
-        nResponses = 1 if isBlocking else 0
         r = self._parent.post_json(
             path,
             payload,
             getReturn=isBlocking,
-            timeout=self.timeout if isBlocking else 0,
-            nResponses=nResponses
+            timeout=self.timeout
         )
         return r
 
@@ -95,13 +84,4 @@ class Gripper(object):
         """
         path = "/gripper_get"
         payload = {"task": path}
-        r = self._parent.post_json(path, payload, timeout=1)
-
-        try:
-            # The last item in r is assumed to contain the "gripper" field
-            status = r[-1]["gripper"]
-        except:
-            # Fallback if parsing fails
-            status = {"pos": 0, "isOpen": None, "state": 0, "isRunning": 0}
-
-        return status
+        return self._parent.post_json(path, payload, timeout=1)["gripper"]

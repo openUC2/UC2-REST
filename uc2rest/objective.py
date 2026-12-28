@@ -1,12 +1,7 @@
-import time
-import json
-import numpy as np
-
 class Objective(object):
     def __init__(self, parent):
         """
-        parent: an object that handles the low-level post_json(path, payload, getReturn, timeout, nResponses)
-        similar to the 'Home' class example.
+        parent: the UC2Client
         """
         self._parent = parent
         # Default parameters (adjust as needed)
@@ -23,40 +18,15 @@ class Objective(object):
         self.objectiveAxis = 0
 
         
-    def home(self, direction=None, endstoppolarity=None, speed=None, acceleration=None, hometimeout=20000, axis=None, isBlocking=False):
-        # {"task":"/home_act", "home": {"steppers": [{"stepperid":0, "timeout": 20000, "speed": 10000, "direction":-1, "endstoppolarity":1}]}}
-        if axis is None:
-            axis = self.objectiveAxis
-        if endstoppolarity is None:
-            endstoppolarity = self.endstoppolarity
-        if direction is None:
-            direction = self.direction
-        if speed is None:
-            speed = self.speed
-        if acceleration is None:
-            acceleration = self.accel
-        path = "/home_act"
-        payload = {
-            "task": path,
-            "home": {
-                "steppers": [
-                    {
-                        "stepperid": axis,
-                        "timeout": hometimeout,
-                        "speed": speed,
-                        "direction": direction,
-                        "endstoppolarity": endstoppolarity, 
-                    }
-                ]
-            }
-        }
-        nResponses = 2 if isBlocking else 0
-        r = self._parent.post_json(path, payload,
-                                        getReturn=isBlocking, 
-                                        timeout=self.timeout if isBlocking else 0, 
-                                        nResponses=nResponses)
-        return r
-        
+    def home(self, direction=None, endstoppolarity=None, speed=None, hometimeout=20000, axis=None, isBlocking=False):
+        """hometimeout in ms. Returns the Move of Motor.home()."""
+        return self._parent.motor.home(
+            self.objectiveAxis if axis is None else axis,
+            speed=self.speed if speed is None else speed,
+            direction=self.direction if direction is None else direction,
+            polarity=self.endstoppolarity if endstoppolarity is None else endstoppolarity,
+            timeout=hometimeout / 1000, wait=isBlocking)
+
     def setX0(self, x0):
         self.x0 = x0
         
@@ -75,35 +45,12 @@ class Objective(object):
         returns:  
         {"objective":{"x0":1000,"x1":2000,"z0":0, "z1":0, "pos":1000,"isHomed":1,"state":1,"isRunning":0}}
         """
-        path = "/objective_get"
-        payload = {
-            "task": path,
-        }
-        r = self._parent.post_json(path, payload, timeout=1)
-        # parse the response
-        try:
-            status = r[-1]["objective"]
-            status["state"] = int(status["state"])
-            # Use signed_step_size so that a direction=-1 axis (wiring polarity
-            # flip) still inverts the returned physical position, matching the
-            # behaviour that existed when a negative stepSize was passed to
-            # setup_motor().
-            status["x0"] = np.round(status["x0"] * self._parent.motor.signed_step_size("A"))
-            status["z0"] = np.round(status["z0"] * self._parent.motor.signed_step_size("Z"))
-            status["x1"] = np.round(status["x1"] * self._parent.motor.signed_step_size("A"))
-            status["z1"] = np.round(status["z1"] * self._parent.motor.signed_step_size("Z"))
-        except Exception as e:
-            print(f"Could not get objective status: {e}")
-            status = {"x0":0, 
-                      "x1":0, 
-                      "z0":0,
-                      "z1":0,
-                      "pos":0, 
-                      "isHomed":0, 
-                      "state":0, 
-                      "isRunning":0}
+        status = self._parent.get_json("/objective_get")["objective"]
+        motor = self._parent.motor
+        for key, axis in (("x0", 0), ("x1", 0), ("z0", 3), ("z1", 3)):
+            status[key] = motor._units(axis, status[key])
         return status
-        
+
     def calibrate(self, direction=None, endstoppolarity=None, isBlocking=False):
         """
         Calibrate the objective (sets the position=0 position).
@@ -124,14 +71,11 @@ class Objective(object):
             "homeEndStopPolarity": endstoppolarity
         }
 
-        # if blocking, wait for two responses: "ok" + "home done"
-        nResponses = 2 if isBlocking else 0 #
         r = self._parent.post_json(
             path, 
             payload, 
             getReturn=isBlocking, 
-            timeout=self.timeout if isBlocking else 0, 
-            nResponses=nResponses
+            timeout=self.timeout
         )
         return r
 
@@ -153,14 +97,11 @@ class Objective(object):
             "accel": abs(accel)
         }
 
-        # if blocking, wait for two responses: "ok" + "motor done"
-        nResponses = 2 if isBlocking else 0
         r = self._parent.post_json(
             path, 
             payload, 
             getReturn=isBlocking, 
-            timeout=self.timeout if isBlocking else 0, 
-            nResponses=nResponses
+            timeout=self.timeout
         )
         return r
 
@@ -184,13 +125,11 @@ class Objective(object):
             "obj": slot  # optional if you want to include it exactly as shown
         }
 
-        nResponses = 2 if isBlocking else 0
         r = self._parent.post_json(
             path, 
             payload, 
             getReturn=isBlocking, 
-            timeout=self.timeout if isBlocking else 0, 
-            nResponses=nResponses
+            timeout=self.timeout
         )
         return r
 
@@ -215,26 +154,15 @@ class Objective(object):
         path = "/objective_act"
         payload = {"task": path}
 
-        # Only include x0 or x1 in JSON if they were explicitly provided
-        # If a coordinate == -1, that instructs the MCU to take the current
-        # motor position; preserve the sentinel as-is.  Otherwise divide by
-        # signed_step_size to convert user-frame physical units to firmware
-        # hardware steps, including the direction/polarity sign.
-        if x0 is not None:
-            payload["x0"] = x0 if x0 == -1 else x0 / self._parent.motor.signed_step_size("A")
-        if x1 is not None:
-            payload["x1"] = x1 if x1 == -1 else x1 / self._parent.motor.signed_step_size("A")
-        if z0 is not None:
-            payload["z0"] = z0 if z0 == -1 else z0 / self._parent.motor.signed_step_size("Z")
-        if z1 is not None:
-            payload["z1"] = z1 if z1 == -1 else z1 / self._parent.motor.signed_step_size("Z")
+        # Only what was given. -1 tells the board to take the present position.
+        for key, axis, value in (("x0", 0, x0), ("x1", 0, x1), ("z0", 3, z0), ("z1", 3, z1)):
+            if value is not None:
+                payload[key] = -1 if value == -1 else self._parent.motor._steps(axis, value)
 
-        nResponses = 1 if isBlocking else 0
         r = self._parent.post_json(
             path, 
             payload, 
             getReturn=isBlocking, 
-            timeout=self.timeout if isBlocking else 0, 
-            nResponses=nResponses
+            timeout=self.timeout
         )
         return r
