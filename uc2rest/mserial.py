@@ -289,7 +289,7 @@ class Serial:
                 self._forget(request)
                 raise NoAnswer(f"Could not write to {self.serialport}: {e}") from e
         if self.DEBUG:
-            self._logger.debug("> %s", line.decode().rstrip())
+            self._logger.info("> %s", line.decode().rstrip())
         if self._on_write:
             self.later(self._on_write, line.decode())
         return request
@@ -358,7 +358,7 @@ class Serial:
         if not raw:
             return
         if self.DEBUG:
-            self._logger.debug("< %s", raw.decode(errors="replace"))
+            self._logger.info("< %s", raw.decode(errors="replace"))
         if self._on_read:
             self.later(self._on_read, raw.decode(errors="replace"))
         try:
