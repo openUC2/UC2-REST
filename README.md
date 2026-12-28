@@ -2,17 +2,16 @@
   <img src="https://raw.githubusercontent.com/bionanoimaging/UC2-GIT/master/IMAGES/UC2_logo_text.png" width="320" alt="UC2 logo">
 </p>
 
-# UC2‑Python Client
+# UC2‑Python Client
 
-Python interface to the **UC2 REST** micro‑controller firmware — control motors, lasers, LED matrices, galvos and more over USB‑Serial or Wi‑Fi from any Python environment.
+Python interface to the **UC2 REST** micro‑controller firmware — control motors, lasers, LED matrices, galvos and more over a USB cable.
 
 ## Highlights
 
-- **Plug‑and‑play connection** via USB (`/dev/ttyUSB*`, `COM*`) or TCP (`host`, `port`).
-- **Rich device model**: every hardware block is a Python object with high‑level helpers (e.g. `motor.move_x`, `led.setPattern`, `laser.set_laser`).
-- **Asynchronous & blocking modes** for precise timing or maximum throughput.
-- **Callback hooks** to react to hardware feedback in real time.
-- **Runs everywhere**: desktop Python, headless Raspberry Pi, or in‑browser with PyScript.
+- **One board, or a whole microscope**: a CAN master passes the commands on to the boards behind it.
+- **Rich device model**: every hardware block is a Python object with high‑level helpers (e.g. `motor.move`, `led.setPattern`, `laser.set_laser`).
+- **No guessing**: every command returns after the board has answered, a move tells how it ended, and what the board refuses is an exception that says why.
+- **Callbacks** for what happens at the microscope: gamepad, emergency stop, camera triggers. An `asyncio` client is in `uc2rest.aio`.
 - **LGPL‑3.0‑or‑later** license – use it in academic and commercial projects.
 
 ## Installation
@@ -23,72 +22,82 @@ pip install uc2rest           # latest release
 pip install git+https://github.com/openUC2/UC2-REST.git#subdirectory=PYTHON
 ```
 
-Dependencies (`requests`, `numpy`, `pyserial`) are resolved automatically.
+Dependencies (`numpy`, `pyserial`) are resolved automatically.
 
-## Quick start
+## Quick start
 
 ```python
 import uc2rest
 
-# USB example
-esp = uc2rest.UC2Client(serialport="/dev/ttyUSB0")         # Linux / Mac OS
-# esp = uc2rest.UC2Client(serialport="COM3")               # Windows
-# Wi‑Fi example
-# esp = uc2rest.UC2Client(host="192.168.4.1", port=31950)
+esp = uc2rest.UC2Client(serialport="/dev/ttyUSB0", baudrate=921600)    # Windows: "COM3"
 
 # LED matrix: switch all pixels on at half intensity
-esp.led.setAll(True, intensity=128)
+esp.led.setAll(True, intensity=(128, 128, 128))
 
-# Move X axis by 1 mm (1000 steps @ 1 kHz)
-esp.motor.move_x(steps=1000, speed=1000, is_blocking=True)
+# X and Y together to a place in µm, then Z up by 5 µm
+esp.motor.setup_motor("X", stepSize=0.3125)                 # µm per step
+esp.motor.setup_motor("Y", stepSize=0.3125, direction=-1)   # this one is wired the other way round
+esp.motor.setup_motor("Z", stepSize=0.3125)
+esp.motor.move({"X": 1000, "Y": 500}, speed=20000)          # steps/s; waits for the end
+move = esp.motor.move({"Z": 5}, absolute=False, wait=False)
+print(esp.motor.state("Z"))                                 # where it is now
+print(move.wait())                                          # "reached", "stopped", "limit", ...
+esp.motor.stop()                                            # from any thread, at any time
 
-# Turn green laser to full power
+# Turn the green laser on
 esp.laser.set_laser(channel="G", value=255)
 ```
 
-## Supported modules (automatically attached to `UC2Client`) citeturn1file12
+## Connecting
+
+`UC2Client` returns connected, or raises:
+
+| It finds | It does |
+|---|---|
+| the named port cannot be opened, or nothing answers there within 3 s | `NoAnswer`. It never takes another port instead |
+| no port was named (`None` or `"auto"`) | takes the first USB serial port with a UC2 board. `device_id="..."` picks one by its USB serial number, `requireMaster=True` only a CAN master |
+| a board with firmware that speaks another protocol | `FirmwareMismatch`: the text says what is on the board and how to flash the firmware that fits |
+| a board on the CAN bus with such firmware | connects and lists it in `esp.outdated_nodes`; its motors do not run until `esp.canota` or ImSwitch has updated it |
+
+The baud rate is 921600 for a FRAME master and the CAN HAT, 115200 for most other boards.
+
+Commands raise `Refused` when the board does not do it (`.error` is one word such as `busy` or `limit`)
+and `NoAnswer` when it does not answer. What goes over the cable is described in
+`DOCS/SERIAL_PROTOCOL.md` of the firmware, <https://github.com/openUC2/uc2-esp32>.
+
+Without a board: `UC2Client(serialport="mock")` talks to a simulated one. Tests set one up and look into
+it, see `uc2rest/simulated.py` and `tests/`.
+
+## Supported modules (automatically attached to `UC2Client`)
 
 | Object          | Purpose                               | Example method(s)                    |
 |-----------------|---------------------------------------|--------------------------------------|
-| `motor`         | X/Y/Z/θ stages                        | `move_x / move_xy`, `setup_motor`    |
+| `motor`         | Stage, focus, filter wheel            | `move`, `jog`, `stop`, `home`, `scan`, `state` |
 | `led`           | 8×8 RGB LED matrix                    | `setPattern`, `send_LEDMatrix_rings` |
 | `get_led(node)` | further LED boards on the CAN bus     | as `led`, e.g. `get_led(31, Nx=41, Ny=1)` |
 | `laser`         | 3‑channel RGB or IR lasers            | `set_laser`, `set_servo`             |
-| `galvo`         | Analogue DAC & 2‑axis scanner         | `set_dac`, `set_scanner_pattern`     |
+| `galvo`         | Analogue DAC & 2‑axis scanner         | `set_galvo_scan`, `set_circle`       |
 | `gripper`       | Micro‑gripper (servo)                 | `open`, `close`                      |
-| `home`          | End‑stop homing routines              | `home_x`, `home_z`                   |
-| `objective`     | Piezo objective positioner            | `move_z`, `calibrate`                |
+| `objective`     | Piezo objective positioner            | `move`, `calibrate`                  |
 | `temperature`   | NTC digital temperature sensor        | `get_temperature`                    |
-| `analog`        | Arbitrary analogue outputs            | `set_voltage`                        |
-| `digitalout`    | GPIO (TTL) outputs                    | `set_pin`, `pulse`                   |
-| `wifi`          | ESP32 network helpers                 | `scan`, `connect`                    |
+| `can`           | Boards on the CAN bus                 | `scan`, `reboot_remote`              |
+| `canota`        | Their firmware updates                | `start_can_streaming_ota`            |
+| `state`         | Firmware, power, emergency stop       | `get_state`, `get_estop`             |
+| `analog`        | Analogue inputs                       | `get_analog`                         |
+| `digitalout`    | GPIO (TTL) outputs                    | `set_digitalout`, `sendTrigger`      |
 | `message`       | Generic key‑value messaging/trigger   | `register_callback`, `trigger_message` |
 
-## Design philosophy
+## Design philosophy
 
-UC2 REST splits interaction into three JSON endpoints per device:
+UC2 REST splits interaction into two JSON commands per device:
 
 ```
 /*_act   → perform an action   (e.g. move)
-/*_set   → configure a device  (e.g. speed)
 /*_get   → query state         (e.g. position)
 ```
 
-The Python client wraps those endpoints so you rarely deal with raw JSON.
+The Python client wraps them so you rarely deal with raw JSON.
 
-
-## Running in a browser (PyScript)
-
-```html
-<py-config>
-  packages = ["uc2rest"]
-</py-config>
-<py-script>
-  from uc2rest import UC2Client
-  esp = UC2Client(SerialManager=pyserial_manager)  # see docs
-  esp.led.setAll(True)
-</py-script>
-```
 
 ## Documentation & examples
 
@@ -100,8 +109,9 @@ The Python client wraps those endpoints so you rarely deal with raw JSON.
 
 | Symptom                      | Fix |
 |------------------------------|-----|
-| `serial.serialutil.SerialException` | Check port name and permissions (`sudo adduser $USER dialout`) |
-| No JSON response / timeout   | Increase `timeout` argument; verify baud rate matches firmware |
+| `NoAnswer: Could not open ...` | Check the port name, that no other program uses it, and the permissions (`sudo adduser $USER dialout`) |
+| `NoAnswer: No UC2 board answers ...` | Check the baud rate; it depends on the board, see above |
+| `FirmwareMismatch`           | Flash the firmware that belongs to this version of UC2-REST |
 
 ## Contributing
 
