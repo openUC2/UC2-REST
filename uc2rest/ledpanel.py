@@ -16,6 +16,7 @@ the node is left out (node=None).
 import json
 
 from .display import _ascii
+from .protocol import UC2Error
 
 MODES = ("off", "advert", "status", "workflow", "test")
 LEVELS = ("info", "run", "ok", "warn", "error")
@@ -121,46 +122,21 @@ class LedPanel(object):
     def send(self, display, wait=True, timeout=3):
         """/display_act with this display object.
 
-        wait: block for the reply; returns True when the panel took the command. Through the
-        master an error reply ({"node":32,"error":...,"abort":...}) gives False and sets
-        ``last_error``. wait=False sends and returns None.
+        wait: block for the reply; returns True when the panel took the command, otherwise False
+        and ``last_error`` says why. wait=False sends and returns None.
         """
         if self.node is not None and compact_size(display) > JSON_MAX:
             raise ValueError(f"display object is {compact_size(display)} bytes as JSON; "
                              f"the master forwards at most {JSON_MAX} (send it in parts)")
-        payload = {"task": "/display_act", "display": display}
-        if self.node is not None:
-            payload["node"] = int(self.node)
-        if not wait:
-            self._parent.post_json("/display_act", payload, getReturn=False)
-            return None
-        r = self._parent.post_json("/display_act", payload, getReturn=True, timeout=timeout,
-                                   accept=lambda f: "success" in f or "error" in f)
-        reply = self._first(r, lambda f: "success" in f or "error" in f)
-        if reply is None:
-            self.last_error = "no reply"
-            return False
-        if "error" in reply:
-            self.last_error = reply.get("error")
-            return False
-        self.last_error = None
-        return reply.get("success", 0) == 1 or reply.get("success") is True
+        reply = self._ask("/display_act", {"display": display}, getReturn=wait, timeout=timeout)
+        return reply is not None if wait else None
 
     def get_state(self, timeout=3):
         """/display_get: the panel's state (all fields on its own USB port; through the master
         the fields of its state word: present, mode, brightness, limited, idleFallback,
-        lastRejected, updates). {} when nothing answered."""
-        payload = {"task": "/display_get"}
-        if self.node is not None:
-            payload["node"] = int(self.node)
-        r = self._parent.post_json("/display_get", payload, getReturn=True, timeout=timeout,
-                                   accept=lambda f: "display" in f or "error" in f)
-        reply = self._first(r, lambda f: "display" in f or "error" in f)
-        if reply is None or "error" in reply:
-            self.last_error = None if reply is None else reply.get("error")
-            return {}
-        state = reply.get("display")
-        return state if isinstance(state, dict) else {}
+        lastRejected, updates). {} when nothing answered, see ``last_error``."""
+        reply = self._ask("/display_get", {}, timeout=timeout)
+        return reply["display"] if reply else {}
 
     def is_present(self, timeout=3):
         """True when the node answers and its panel runs."""
@@ -221,10 +197,13 @@ class LedPanel(object):
 
     # ── internal ─────────────────────────────────────────────────────────────
 
-    @staticmethod
-    def _first(r, accept):
-        frames = r if isinstance(r, list) else [r]
-        for f in frames:
-            if isinstance(f, dict) and accept(f):
-                return f
-        return None
+    def _ask(self, path, payload, **kwargs):
+        """The reply of the panel, or None: last_error says why."""
+        if self.node is not None:
+            payload["node"] = int(self.node)
+        self.last_error = None
+        try:
+            return self._parent.post_json(path, payload, **kwargs)
+        except UC2Error as e:
+            self.last_error = str(e)
+            return None
