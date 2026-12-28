@@ -1,210 +1,133 @@
-#!/usr/bin/env python
-# coding: utf-8
-#%%
 """
-Simple client code for the ESP32 in Python
+Python client for the UC2 boards (ESP32), over USB.
 Copyright 2021 Benedict Diederich, released under LGPL 3.0 or later
 """
-from .mserial import Serial
-from .mserial import SerialManagerWrapper
-from .galvo import Galvo
-from .ledmatrix import LedMatrix
-from .lcddisplay import LCDDisplay
-from .motor import Motor
-from .gripper import Gripper
-from .home import Home
-from .objective import Objective
-from .state import State
-from .laser import Laser
-from .wifi import Wifi
-from .camera import Camera
+import logging
+
 from .analog import Analog
-from .modules import Modules
-from .digitalout import DigitalOut
-from .digitalin import DigitalIn
-from .gpio import GPIO
-from .ptz import PTZ
-from .i2c import I2C
-from .logger import Logger
-from .temperature import Temperature
-from .fan import Fan
-from .display import Display
-from .message import Message
+from .camera import Camera
+from .camera_trigger import CameraTrigger
 from .can import CAN
 from .canota import CANOTA
-from .camera_trigger import CameraTrigger
+from .digitalin import DigitalIn
+from .digitalout import DigitalOut
+from .display import Display
+from .fan import Fan
+from .galvo import Galvo
+from .gpio import GPIO
+from .gripper import Gripper
+from .i2c import I2C
+from .laser import Laser
+from .lcddisplay import LCDDisplay
+from .ledmatrix import LedMatrix
+from .message import Message
+from .modules import Modules
+from .motor import Motor
+from .mserial import Serial
+from .objective import Objective
+from .protocol import PROTOCOL, FirmwareMismatch, NoAnswer, Refused, UC2Error
+from .ptz import PTZ
+from .state import State
+from .temperature import Temperature
+from .wifi import Wifi
 
-# requests is no longer used for direct ESP communication (serial-only).
-# Kept as optional import for other modules that may need HTTP (e.g. firmware downloads).
-try:
-    import requests
-except Exception:
-    requests = None
 
-class UC2Client(object):
-    headers={"Content-Type":"application/json"}
-    getmessage = ""
-    is_connected = False
+class UC2Client:
+    """One board on a serial port, and what is behind it on the CAN bus.
 
-    is_serial = False
-    BAUDRATE = 115200
+    Constructing it connects; a board that is not there raises NoAnswer, one with another firmware
+    FirmwareMismatch. Every command returns after the board has answered. What the board refuses
+    raises Refused.
+    """
 
-    def __init__(self, host=None, port=31950, serialport=None, identity="UC2_Feather", baudrate=BAUDRATE,
-                 NLeds=64, SerialManager=None, DEBUG=False, logger=None, skipFirmwareCheck=False,
-                 isPyScript=False, device_id=None, requireMaster=False):
-        '''
-        This client connects to the UC2-REST microcontroller that can be found here
-        https://github.com/openUC2/UC2-REST
-
-        Communication is via USB/serial only.
-        The host/port parameters are deprecated and will be ignored.
-
-        generally speaking you send/receive JSON documents that will cause an:
-        1. action => "/XXX_act"
-        2. getting => "/XXX_get"
-        3. setting => "/XXX_set"
-        '''
-        if True: #logger is None:
-            self.logger = Logger()
-        else:
-            self.logger = logger
-
-        # perhaps we are in the browser?
-        self.isPyScript = isPyScript
-
-        # Deprecation notice for WiFi mode
-        if host is not None and serialport is None and SerialManager is None:
-            self.logger.warning(
-                "WiFi/HTTP communication has been removed. "
-                "Please use serialport= instead. Ignoring host parameter."
-            )
-
-        # initialize communication channel (serial only)
-        if serialport is not None:
-            # use USB connection
-            self.serial = Serial(serialport, baudrate, parent=self, identity=identity, DEBUG=DEBUG, skipFirmwareCheck=skipFirmwareCheck, device_id=device_id, requireMaster=requireMaster)
-            self.is_serial = True
-            self.is_connected = self.serial.is_connected
-            self.serial.DEBUG = DEBUG
-        elif SerialManager is not None:
-            # we are trying to access the controller from a web browser
-            self.serial = SerialManagerWrapper(SerialManager, parent=self)
-            self.isPyScript = True
-            self.is_serial = True
-        else:
-            self.logger.error("No ESP32 device is connected - please provide a serialport!")
-        
-                        
-        # import libraries depending on API version
-        self.logger.debug("Using API version 2")        
-
-        # initialize state
+    def __init__(self, serialport=None, baudrate=115200, NLeds=64, DEBUG=False, device_id=None, requireMaster=False):
+        """
+        serialport: name of the port; None or "auto": the first one with a UC2 board; "mock": a
+            simulated board. A named port is never replaced by another one.
+        baudrate: 921600 for a FRAME master and the CAN HAT.
+        NLeds: LEDs of the matrix in client.led.
+        DEBUG: every line to and from the board goes to the logger "uc2rest".
+        device_id: only the board with this USB serial number, or a part of it.
+        requireMaster: only a CAN master.
+        """
+        self.logger = logging.getLogger("uc2rest")
+        self.serial = Serial(serialport, baudrate, DEBUG=DEBUG, device_id=device_id, requireMaster=requireMaster)
         self.state = State(self)
-
-        # initialize LED matrix
         self.led = LedMatrix(self, NLeds=NLeds)
-
-        # initialize LCD display
         self.lcd = LCDDisplay(self)
-        
-        # initilize motor
         self.motor = Motor(self)
-        
-        # initialize CAN
         self.can = CAN(self)
-        
-        # initialize CAN OTA
         self.canota = CANOTA(self)
-        
-        # initialize gripper
         self.gripper = Gripper(self)
-        
-        # initiliaze homing
-        self.home = Home(self)
-        
-        # initialize objective
         self.objective = Objective(self)
-        
-        # initialize temperature
         self.temperature = Temperature(self)
-
-        # initialize fan controller
         self.fan = Fan(self)
-
-        # initialize status OLED (SSD1306 128x32 on the CAN-HAT master)
-        self.display = Display(self)
-
-        # initialize galvo
+        self.display = Display(self)                # status OLED of the CAN HAT, LED panel
         self.galvo = Galvo(self)
-
-        # initialize laser
         self.laser = Laser(self)
-
-        # initialize wifi
         self.wifi = Wifi(self)
-
-        # initialize camera
         self.camera = Camera(self)
-
-        # initialize analog
         self.analog = Analog(self)
-        
-        # initialize digital out
         self.digitalout = DigitalOut(self)
-        
-        # initialize digital in
         self.digitalin = DigitalIn(self)
-
-        # initialize GPIO / collision-detector slave interface
-        self.gpio = GPIO(self)
-
-        # initialize PTZ keyboard bridge interface (CAN node-id 61)
-        self.ptz = PTZ(self)
-
-        # initialize generic I2C passthrough (sensors on the GPIO slave bus)
-        self.i2c = I2C(self)
-
-        # initialize messaging
+        self.gpio = GPIO(self)                      # emergency stop and collision inputs of the GPIO node
+        self.ptz = PTZ(self)                        # PTZ keyboard bridge (CAN node 61)
+        self.i2c = I2C(self)                        # sensors on the I2C bus of a node
         self.message = Message(self)
-        
-        # initialize camera trigger callback handler
         self.camera_trigger = CameraTrigger(self)
+        self.modules = Modules(self)
+        self._look_around()
 
-        # initialize module controller
-        self.modules = Modules(parent=self)
-    
-    def post_json(self, path, payload, getReturn=True, nResponses=1, timeout=1, accept=None):
-        if timeout <=0:
-            getReturn = False
-        if accept is None:      # serial implementations without the accept argument keep working
-            return self.serial.post_json(path, payload, getReturn=getReturn, nResponses=nResponses, timeout=timeout)
-        return self.serial.post_json(path, payload, getReturn=getReturn, nResponses=nResponses, timeout=timeout,
-                                     accept=accept)
+    @property
+    def is_connected(self):
+        return self.serial.is_connected
+
+    def connect(self, serialport=None, baudrate=None):
+        """Connects again, without a port the same way as before."""
+        self.serial.reconnect(serialport, baudrate)
+        self._look_around()
+
+    @property
+    def outdated_nodes(self):
+        """The boards on the CAN bus that speak another protocol, as the last can.scan() found them.
+        Their motors do not run; client.canota updates them."""
+        return [node for node in self.can.scanResults if node["uc2"] not in (0, PROTOCOL)]
+
+    def _look_around(self):
+        self.can.scanResults = []
+        if self.serial.info["role"] == "master":
+            self.can.scan()
+            for node in self.outdated_nodes:
+                self.logger.warning("Node %s (%s, %s) speaks protocol %s and not %s: update its firmware",
+                                    node["canId"], node.get("fwImage"), node.get("fwVersion"), node["uc2"], PROTOCOL)
+        self.motor.forget()
+
+    def post_json(self, path, payload=None, getReturn=True, timeout=1):
+        """Sends {"task": path, **payload} and returns the reply of the board.
+
+        Raises Refused, and NoAnswer after timeout seconds. getReturn=False: does not wait and returns
+        None; a refusal goes to the log then.
+        """
+        request = {**(payload or {}), "task": path}
+        if getReturn and timeout > 0:
+            return self.serial.request(request, timeout)
+        self.serial.send(request, waits=False)
+
+    def get_json(self, path, timeout=1):
+        return self.post_json(path, timeout=timeout)
 
     def get_led(self, node, Nx=8, Ny=8):
         """An LED board with its own CAN node id, next to the lamp in self.led. It has the same
         methods, e.g. the light strip of the overview camera (41 LEDs, node 31):
 
             strip = client.get_led(node=31, Nx=41, Ny=1)
-            strip.send_LEDMatrix_full((255, 255, 255))
-            strip.confirmed     # True: the board has switched, False: no answer
+            strip.send_LEDMatrix_full((255, 255, 255))      # Refused when that board does not answer
             strip.send_LEDMatrix_off()
-
-        Needs a CAN master with firmware from 2026-12 or later."""
+        """
         return LedMatrix(self, node=node, Nx=Nx, Ny=Ny)
 
-    def get_json(self, path, getReturn=True, timeout=1):
-        if self.is_serial or self.isPyScript:
-            if timeout <= 0:
-                getReturn = False
-            return self.serial.post_json(path, payload=None, getReturn=getReturn, nResponses=1, timeout=timeout)
-        else:
-            self.logger.error("No ESP32 device is connected - serial not initialized!")
-            return None
-
     def setDebugging(self, debug=False):
-        self.logger.debug(f"Setting debugging to {debug}")
         self.serial.DEBUG = debug
-        
+
     def close(self):
         self.serial.close()
