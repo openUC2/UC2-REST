@@ -335,6 +335,7 @@ class SimulatedBoard:
             if s.get("endoffset", 0) * s["direction"] > 0:
                 raise _Refusal("bad_request", f"axis {s['stepperid']}: \"endoffset\" would drive it back into its home switch")
         for s in steppers:
+            self.axes[s["stepperid"]].homed = False
             here = self.axes[s["stepperid"]].now()
             switch = self.axes[s["stepperid"]].switches[s["direction"] > 0]
             reach = s["speed"] * s["timeout"] / 1000

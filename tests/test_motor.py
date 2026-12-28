@@ -299,6 +299,7 @@ class Homing(Case):
         self.assertEqual((self.motor.homed["X"], self.motor.homed["Y"], self.motor.homed["Z"]), (True, True, False))
 
     def test_no_switch(self):
+        self.board.axes[1].homed = True         # from before: a new homing makes it void
         self.assertEqual(self.motor.home("X", speed=1000, direction=-1, timeout=0.2).end, "timeout")
         self.assertFalse(self.motor.homed["X"])
 
