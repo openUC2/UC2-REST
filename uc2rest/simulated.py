@@ -32,7 +32,7 @@ class _Motion:
     def __init__(self, start, goal, speed, word, group):
         self.start, self.goal, self.speed = start, goal, speed
         self.word = word                # how it ends when it gets there
-        self.group = group
+        self.group = group              # None: the gamepad moves it
         self.since = time.monotonic()
         self.over = self.since + abs(goal - start) / speed
 
@@ -148,13 +148,12 @@ class SimulatedBoard:
             self._gone = True
             self._changed.notify_all()
 
-    def drive(self, axis, position):
-        """The gamepad has moved an axis."""
+    def drive(self, axis, position, speed=math.inf):
+        """The gamepad moves an axis. It says so when the axis comes to rest."""
         with self._changed:
-            if self.axes[axis].motion:
-                self._finish(axis, "replaced")
-            self.axes[axis].position = position
-            self.event("position", stepperid=axis, position=position)
+            self._start(axis, position, speed, "reached", None)
+            self._run()
+            self._changed.notify_all()
 
     # ---- Lines --------------------------------------------------------------------------
 
@@ -260,6 +259,10 @@ class SimulatedBoard:
             a.position, a.homed = 0, True
         elif a.guarded:
             a.limit = (a.position >= a.switches[1]) - (a.position <= a.switches[0])
+        if group is None:
+            if word != "replaced":
+                self._send({"event": "position", "stepperid": axis, "position": a.position})
+            return
         group.ends[axis] = word
         if None in group.ends.values():
             return

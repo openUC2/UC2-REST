@@ -152,6 +152,11 @@ class Moves(Case):
         move = self.motor.move({"X": 100000}, wait=False)
         self.board.drive(1, 5000)
         self.assertEqual(move.wait(), "replaced")
+        self.board.drive(1, 6000, speed=10000)                      # 0.1 s
+        state = self.motor.state()["X"]
+        self.assertTrue(state.moving and 5000 <= state.position < 6000 and self.motor.moving["X"])
+        self.assertEqual(self.motor.stop("X")["X"], self.motor.position["X"])
+        self.assertFalse(self.motor.moving["X"])
 
     def test_names(self):
         self.motor.set_axis_ids({"T": 0, "Foc": "3"})
