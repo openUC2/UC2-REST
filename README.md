@@ -17,9 +17,9 @@ Python interface to the **UC2 REST** micro‑controller firmware — control mot
 ## Installation
 
 ```bash
-pip install uc2rest           # latest release
+pip install uc2-rest          # latest release
 # or for the bleeding‑edge version
-pip install git+https://github.com/openUC2/UC2-REST.git#subdirectory=PYTHON
+pip install git+https://github.com/openUC2/UC2-REST.git
 ```
 
 Dependencies (`numpy`, `pyserial`) are resolved automatically.
@@ -63,10 +63,29 @@ The baud rate is 921600 for a FRAME master and the CAN HAT, 115200 for most othe
 
 Commands raise `Refused` when the board does not do it (`.error` is one word such as `busy` or `limit`)
 and `NoAnswer` when it does not answer. What goes over the cable is described in
-`DOCS/SERIAL_PROTOCOL.md` of the firmware, <https://github.com/openUC2/uc2-esp32>.
+`DOCS/SERIAL_PROTOCOL.md` of the firmware, <https://github.com/youseetoo/uc2-esp32>.
 
 Without a board: `UC2Client(serialport="mock")` talks to a simulated one. Tests set one up and look into
 it, see `uc2rest/simulated.py` and `tests/`.
+
+## Testing a board
+
+Plug in a CAN HAT or a UC2 v4 board (with or without its CAN firmware), close ImSwitch, and run
+
+```bash
+python -m unittest -v uc2rest.boardtest
+```
+
+It finds the board and compares its replies with the expected ones: who it is, what it refuses, moves,
+Stop, a scan, LEDs, lasers, inputs, the CAN bus and a restart, in under a minute. Every motor goes 32
+steps there and back; lasers stay off. To flash an image first (`pip install esptool`), and to turn
+each motor once on the bench:
+
+```bash
+UC2_FLASH=esp32_UC2_4_merged.bin UC2_STEPS=3200 python -m unittest -v uc2rest.boardtest
+```
+
+All settings are at the top of `uc2rest/boardtest.py`.
 
 ## Supported modules (automatically attached to `UC2Client`)
 
@@ -101,9 +120,8 @@ The Python client wraps them so you rarely deal with raw JSON.
 
 ## Documentation & examples
 
-* Jupyter notebook tutorial: `PYTHON/UC2_REST_Tutorial_v0.ipynb`  
-* Example scripts: `examples/` directory (motor scan, laser modulation, timelapse)  
-* Firmware sources and hardware guides: <https://github.com/openUC2>
+* Guides and the reference of every command: <https://docs.openuc2.com>
+* The firmware and its serial protocol: <https://github.com/youseetoo/uc2-esp32>, `DOCS/SERIAL_PROTOCOL.md`
 
 ## Troubleshooting
 
