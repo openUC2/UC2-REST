@@ -78,6 +78,7 @@ class SimulatedBoard:
         self.nodes = dict.fromkeys((10, 11, 12, 13, 30, 60), PROTOCOL)      # axis A is on 10, X on 11, ...
         self.answers = {}       # task: what it answers besides ok, or a function of the request
         self.requests = []      # every request it got
+        self.dropped = 0        # lines that were no JSON
         self.silent = False     # answers nothing
         self.estop = False
         self.dtr = self.rts = True
@@ -119,7 +120,12 @@ class SimulatedBoard:
             *lines, self._in = (self._in + data).split(b"\n")
             for line in lines:
                 if line.strip():
-                    self._take(json.loads(line))
+                    try:
+                        request = json.loads(line)
+                    except ValueError:
+                        self.dropped += 1
+                        continue
+                    self._take(request)
             self._changed.notify_all()
         return len(data)
 
@@ -191,7 +197,7 @@ class SimulatedBoard:
         if task == "/state_get":
             return {"uc2": self.protocol, "firmware": "simulated", "image": "simulated", "board": "simulated",
                     "role": self.role, "node": 1, "node_default": 1, "mac": "AA:BB:CC:DD:EE:FF",
-                    "uptime": 1, "heap": 100000, "dropped": 0}
+                    "uptime": 1, "heap": 100000, "dropped": self.dropped}
         if task == "/motor_get":
             return {"scan": int(self._scan is not None),
                     "steppers": [self._state(axis) for axis in self.axes]}
@@ -339,8 +345,10 @@ class SimulatedBoard:
             return self._stop(stops)
         if moves:
             for s in moves:
-                if not s["speed"] or (s["speed"] < 0 and not s.get("isforever")):
+                if not s.get("speed") or (s["speed"] < 0 and not s.get("isforever")):
                     raise _Refusal("bad_request", f"axis {s['stepperid']}: a move needs a \"speed\" above 0")
+                if not s.get("isabs", 1):
+                    raise _Refusal("bad_request", f"axis {s['stepperid']}: a \"position\" is absolute, \"isabs\": 0 is gone")
             self._move({s["stepperid"]: math.copysign(math.inf, s["speed"]) if s.get("isforever") else s["position"]
                         for s in moves}, {s["stepperid"]: abs(s["speed"]) for s in moves}, request["qid"])
         return {}
