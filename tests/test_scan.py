@@ -130,6 +130,18 @@ class Scan(unittest.TestCase):
             self.assertFalse(self.motor.state()["X"].moving)
         self.motor.stop_scan()                              # none runs: nothing happens
 
+    def test_pause(self):
+        move = self.scan(xstart=0, xstep=10, nx=3, tExposure=50)
+        self.motor.pause_scan()
+        time.sleep(0.2)
+        self.assertEqual((self.places, move.end), ([(0, 0, 0)], None))      # the picture it had begun
+        self.motor.pause_scan(False)
+        self.assertEqual((move.wait(2), move.result["frames"]), ("reached", 3))
+        move = self.scan(xstart=0, xstep=10, nx=3, tExposure=50)
+        self.motor.pause_scan()
+        self.motor.stop_scan()
+        self.assertEqual(move.wait(1), "stopped")
+
     def test_ends_at_the_first_move_that_does_not_arrive(self):
         self.motor.set_hard_limits("X", True)
         self.board.axes[1].switches = [-10, 250]

@@ -448,6 +448,10 @@ class Motor:
         """The host has triggered the camera for this frame of a scan with host_trigger."""
         self._serial.request({"task": "/motor_act", "stagescan": {"triggered": int(frame)}}, ANSWER_S)
 
+    def pause_scan(self, paused=True):
+        """The scan waits before its next move, with the lights off, until pause_scan(False)."""
+        self._serial.request({"task": "/motor_act", "stagescan": {"paused": int(paused)}}, ANSWER_S)
+
     def stop_scan(self):
         """Stops the scan or the sweep that runs, and its axes."""
         for axis in range(len(AXES)):
@@ -502,6 +506,11 @@ class Motor:
     def set_joystick_direction(self, axis, inverted=False):
         """The gamepad drives this axis the other way round."""
         self._set("joystickdir", axis, inverted=int(inverted))
+
+    def lock_joystick(self, locked=True):
+        """The gamepad at the main board moves nothing, until lock_joystick(False) or a restart of the
+        board. Without the lock it moves only the axes that we do not move."""
+        self._serial.request({"task": "/motor_act", "joysticklock": int(locked)})
 
     def set_speed_multiplier(self, axis, multiplier=1):
         """How fast the gamepad drives this axis."""

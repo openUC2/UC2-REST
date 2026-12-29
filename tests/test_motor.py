@@ -167,13 +167,25 @@ class Moves(Case):
         time.sleep(0.05)
         self.assertTrue(seen.empty())                               # nothing new
         move = self.motor.move({"X": 100000}, wait=False)
-        self.board.drive(1, 5000)
+        self.board.drive(1, 5000, bridge=True)
         self.assertEqual(move.wait(), "replaced")
         self.board.drive(1, 6000, speed=10000)                      # 0.1 s
         state = self.motor.state()["X"]
         self.assertTrue(state.moving and 5000 <= state.position < 6000 and self.motor.moving["X"])
         self.assertEqual(self.motor.stop("X")["X"], self.motor.position["X"])
         self.assertFalse(self.motor.moving["X"])
+
+    def test_the_gamepad_waits_for_the_host(self):
+        move = self.motor.move({"X": 2000}, wait=False)
+        self.board.drive(1, 5000)
+        self.board.drive(2, 5000)                                   # an axis that the host does not move
+        self.assertEqual((move.wait(), self.motor.state()["Y"].position), ("reached", 5000))
+        self.motor.lock_joystick()
+        self.board.drive(2, 6000)
+        self.assertEqual(self.motor.state()["Y"].position, 5000)
+        self.motor.lock_joystick(False)
+        self.board.drive(2, 6000)
+        self.assertEqual(self.motor.state()["Y"].position, 6000)
 
     def test_names(self):
         self.motor.set_axis_ids({"T": 0, "Foc": "3"})
@@ -381,6 +393,7 @@ class Settings(Case):
                 (lambda: m.set_motor_enable(1, 0), {"isen": 1, "isenauto": 0}),
                 (lambda: m.set_motor_enable(enableauto=True), {"isenauto": 1}),
                 (lambda: m.set_joystick_direction("Z", True), {"joystickdir": {"steppers": [{"stepperid": 3, "inverted": 1}]}}),
+                (lambda: m.lock_joystick(), {"joysticklock": 1}),
                 (lambda: m.set_speed_multiplier("A", 4), {"speedmult": {"steppers": [{"stepperid": 0, "multiplier": 4}]}})):
             call()
             self.assertEqual({k: v for k, v in self.board.requests[-1].items() if k not in ("task", "qid")}, request)

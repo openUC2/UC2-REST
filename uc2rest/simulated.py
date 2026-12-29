@@ -85,6 +85,7 @@ class SimulatedBoard:
         self._in, self._out = b"", b""
         self._gone = False
         self._scan = None
+        self._locked = False    # "joysticklock"
 
     def __repr__(self):
         return f"SimulatedBoard({self.role}, protocol {self.protocol})"
@@ -141,7 +142,7 @@ class SimulatedBoard:
         with self._changed:
             for axis in self.axes.values():
                 axis.position, axis.homed, axis.limit, axis.motion = 0, False, 0, None
-            self._scan = None
+            self._scan, self._locked = None, False
             self.event("start")
 
     def unplug(self):
@@ -149,9 +150,13 @@ class SimulatedBoard:
             self._gone = True
             self._changed.notify_all()
 
-    def drive(self, axis, position, speed=math.inf):
-        """The gamepad moves an axis. It says so when the axis comes to rest."""
+    def drive(self, axis, position, speed=math.inf, bridge=False):
+        """The gamepad moves an axis, unless the host has it. The board says so when the axis comes to rest.
+        bridge: the gamepad is at another board on the bus, which asks nobody."""
         with self._changed:
+            motion = self.axes[axis].motion
+            if not bridge and (self._locked or self._scan or (motion and motion.group)):
+                return
             self._start(axis, position, speed, "reached", None)
             self._run()
             self._changed.notify_all()
@@ -299,6 +304,8 @@ class SimulatedBoard:
         return {"steppers": [{"stepperid": axis, "position": self.axes[axis].position} for axis in axes]}
 
     def _motor(self, request):
+        if "joysticklock" in request:
+            self._locked = bool(request["joysticklock"])
         for key in ("hardlimits", "setpos"):
             for s in request.get(key, {}).get("steppers", ()):
                 a = self.axes[s["stepperid"]]
@@ -312,6 +319,10 @@ class SimulatedBoard:
                     a.guarded = bool(s["enabled"])
         for key, run in (("stagescan", self._stage_scan), ("strobesweep", self._sweep)):
             if key in request:
+                if "paused" in request[key]:
+                    if self._scan:
+                        self._scan["paused"] = bool(request[key]["paused"])
+                    return {}
                 if "triggered" in request[key]:
                     if self._scan and self._scan.get("asked") == request[key]["triggered"]:
                         self._scan.update(asked=None, due=time.monotonic())
@@ -370,6 +381,8 @@ class SimulatedBoard:
 
         def steps():        # yields a place to go to, or seconds to wait
             for place in places:
+                while self._scan["paused"]:
+                    yield 0.01
                 if (yield place) != "reached":
                     return
                 for on, off in lights or [(None, None)]:
@@ -425,7 +438,7 @@ class SimulatedBoard:
     def _scan_start(self, qid, axes, speed, steps, fields):
         self._check(axes)
         self._scan = {"qid": qid, "axes": sorted(axes), "speed": speed, "steps": steps, "fields": fields,
-                      "due": time.monotonic(), "word": "reached"}
+                      "due": time.monotonic(), "word": "reached", "paused": False}
         return {}
 
     def _scan_on(self, word=None):
