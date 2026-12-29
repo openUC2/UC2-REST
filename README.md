@@ -54,7 +54,7 @@ esp.laser.set_laser(channel="G", value=255)
 
 | It finds | It does |
 |---|---|
-| the named port cannot be opened, or nothing answers there within 3 s | `NoAnswer`. It never takes another port instead |
+| the named port cannot be opened, or nothing answers there within 5 s | `NoAnswer`. It never takes another port instead |
 | no port was named (`None` or `"auto"`) | takes the first USB serial port with a UC2 board. `device_id="..."` picks one by its USB serial number, `requireMaster=True` only a CAN master |
 | a board with firmware that speaks another protocol | `FirmwareMismatch`: the text says what is on the board and how to flash the firmware that fits |
 | a board on the CAN bus with such firmware | connects and lists it in `esp.outdated_nodes`; its motors do not run until `esp.canota` or ImSwitch has updated it |
