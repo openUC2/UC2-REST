@@ -12,7 +12,7 @@ Python interface to the **UC2 REST** micro‑controller firmware — control mot
 - **Rich device model**: every hardware block is a Python object with high‑level helpers (e.g. `motor.move`, `led.setPattern`, `laser.set_laser`).
 - **No guessing**: every command returns after the board has answered, a move tells how it ended, and what the board refuses is an exception that says why.
 - **Callbacks** for what happens at the microscope: gamepad, emergency stop, camera triggers. An `asyncio` client is in `uc2rest.aio`.
-- **LGPL‑3.0‑or‑later** license – use it in academic and commercial projects.
+- **MIT** license – use it in academic and commercial projects.
 
 ## Installation
 
@@ -141,7 +141,7 @@ Please open issues for bugs or feature requests.
 
 ## License
 
-MIT — see `LICENSE` for details.
+MIT, see [LICENSE](LICENSE).
 
 ---
 

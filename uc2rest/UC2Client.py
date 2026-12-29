@@ -1,6 +1,6 @@
 """
 Python client for the UC2 boards (ESP32), over USB.
-Copyright 2021 Benedict Diederich, released under LGPL 3.0 or later
+Copyright 2021 Benedict Diederich, released under the MIT license
 """
 import logging
 

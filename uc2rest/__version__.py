@@ -9,5 +9,5 @@ __description__ = 'This pacage will help you to drive the ESP32-driven microscop
 __version__ = "v0.0.0"
 __author__ = 'Benedict Diederich'
 __author_email__ = 'benedictdied@gmail.com'
-__license__ = 'GPL v3'
+__license__ = 'MIT'
 __url__ = 'https://github.com/openUC2/UC2-REST'
