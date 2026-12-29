@@ -91,7 +91,7 @@ class UC2Client:
     def outdated_nodes(self):
         """The boards on the CAN bus that speak another protocol, as the last can.scan() found them.
         Their motors do not run; client.canota updates them."""
-        return [node for node in self.can.scanResults if node["uc2"] not in (0, PROTOCOL)]
+        return [node for node in self.can.scanResults if node.get("uc2") not in (None, 0, PROTOCOL)]
 
     def _look_around(self):
         self.can.scanResults = []

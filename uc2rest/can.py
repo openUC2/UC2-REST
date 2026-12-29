@@ -12,7 +12,7 @@ class CAN:
             master names yet ("deviceTypeStr": "unrouted"). Takes longer.
         Returns {"master": {"canId", "build", "fwVersion", "fwImage", "mac", "uc2"}, "count", "scan": [
             {"canId", "deviceType", "deviceTypeStr", "status", "statusStr", and as for the master}]}.
-        "uc2" is the number of the protocol a node speaks; 0: it did not answer.
+        "uc2" is the number of the protocol a node speaks; 0 or missing: it did not answer.
         """
         payload = {"scan": True}
         if probe_range:

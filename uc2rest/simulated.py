@@ -195,8 +195,10 @@ class SimulatedBoard:
         if task == "/home_act":
             return self._home(request)
         if task == "/can_act" and request.get("scan"):
-            scan = [{"canId": node, "uc2": number, "fwVersion": "simulated", "fwImage": "simulated"}
-                    for node, number in self.nodes.items() if number]
+            scan = [{"canId": node, "uc2": number, "status": 0, "statusStr": "idle",
+                     "fwVersion": "simulated", "fwImage": "simulated"} if number else
+                    {"canId": node, "status": 1, "statusStr": "unreachable"}
+                    for node, number in self.nodes.items()]
             return {"master": {"canId": 1, "uc2": self.protocol, "fwVersion": "simulated"},
                     "scan": scan, "count": len(scan)}
         if task not in TASKS:
