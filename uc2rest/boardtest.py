@@ -38,6 +38,7 @@ from .UC2Client import UC2Client
 
 STEPS = int(os.environ.get("UC2_STEPS", 32))
 SHOW_S = 0.5                    # how long a move takes, and a light is on
+RESTART_S = 10                  # a board is back after it
 port = os.environ.get("UC2_PORT")
 client = None                   # connected by setUpModule
 
@@ -93,7 +94,7 @@ class _Board:
     def setUpClass(cls):
         if client.serial.info["board"] != cls.board:
             raise unittest.SkipTest(f"for the board {cls.board}")
-        cls.motor, cls.speed = client.motor, STEPS / SHOW_S
+        cls.motor, cls.speed, cls.dropped = client.motor, STEPS / SHOW_S, client.serial.info["dropped"]
         cls.start = {axis: s.position for axis, s in cls.motor.state().items() if s.fresh}
         there = "".join(name for name in "AXYZ" if cls.motor.axis_id(name) in cls.start)
         cls.axes = os.environ.get("UC2_AXES", "").upper() or cls.own or there
@@ -160,7 +161,8 @@ class _Board:
         """A line that is no JSON is dropped and counted, and the next request is answered"""
         before = self.ask("/state_get")["dropped"]
         client.serial.serialdevice.write(b'rubbish\n{"task": "/state_get", "qid"\n')
-        self.assertEqual(self.ask("/state_get")["dropped"], before + 2)
+        type(self).dropped = self.ask("/state_get")["dropped"]
+        self.assertEqual(self.dropped, before + 2)
 
     def test_06_every_question(self):
         """Every command that only asks something gets an answer, and the board does not restart over it"""
@@ -334,13 +336,14 @@ class _Board:
     # ---- Time and restart
 
     def test_40_answers_in_time(self):
-        """It answers within 60 ms"""
+        """It answers within 60 ms, and no request got lost on the way"""
         times = []
         for _ in range(50):
             began = time.monotonic()
             self.ask("/motor_get")
             times.append(time.monotonic() - began)
         self.assertLess(statistics.median(times), 0.06)
+        self.assertEqual(self.ask("/state_get")["dropped"], self.dropped)
 
     def test_41_restart(self):
         """After a restart it is back within 10 s, and knows where its axes stand"""
@@ -348,14 +351,14 @@ class _Board:
         client.state.espRestart()
         began, state = time.monotonic(), {"uptime": 1e9}
         while state["uptime"] > time.monotonic() - began + 1:
-            self.assertLess(time.monotonic() - began, 10, "it does not come back")
+            self.assertLess(time.monotonic() - began, RESTART_S, "it does not come back")
             try:
                 state = self.ask("/state_get", 1)
             except NoAnswer:
                 pass
         while True:
             now = {axis: s.position for axis, s in self.motor.state().items() if s.fresh}
-            if now == before or time.monotonic() - began > 10:
+            if now == before or time.monotonic() - began > RESTART_S:
                 break
             time.sleep(0.2)
         self.assertEqual(now, before)
