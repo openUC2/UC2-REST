@@ -6,10 +6,9 @@ class CAN:
         self.scanResults = []       # the nodes that the last scan() found
 
     def scan(self, timeout=10, probe_range=False, id_from=1, id_to=127):
-        """Asks every node the master knows what it is.
+        """Asks every board on the bus what it is, also those that no route of the master names.
 
-        probe_range: also asks all ids from id_from to id_to, to find boards that no route of the
-            master names yet ("deviceTypeStr": "unrouted"). Takes longer.
+        probe_range: of the boards without a route only those with an id from id_from to id_to.
         Returns {"master": {"canId", "build", "fwVersion", "fwImage", "mac", "uc2"}, "count", "scan": [
             {"canId", "deviceType", "deviceTypeStr", "status", "statusStr", and as for the master}]}.
         "uc2" is the number of the protocol a node speaks; 0 or missing: it did not answer.
@@ -22,7 +21,7 @@ class CAN:
         return reply
 
     def discover(self, timeout=30, id_from=1, id_to=127):
-        """scan() over all ids, e.g. to find a freshly flashed board. assign_node_id_by_mac() gives it its id."""
+        """scan(), e.g. to find a freshly flashed board. assign_node_id_by_mac() gives it its id."""
         return self.scan(timeout=timeout, probe_range=True, id_from=id_from, id_to=id_to)
 
     def get_can_ids(self):
