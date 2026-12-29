@@ -15,7 +15,7 @@ from serial.tools import list_ports
 
 from .protocol import PROTOCOL, FirmwareMismatch, NoAnswer, Refused, UC2Error
 
-ANSWER_S = 3.0      # what does not answer /state_get within this time is no UC2 board
+ANSWER_S = 5.0      # what does not answer /state_get within this time is no UC2 board. A FRAME master needs 3.1 s to start
 LINE_MAX = 8191     # bytes; the board drops a longer line without a word
 
 

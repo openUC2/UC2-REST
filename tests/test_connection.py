@@ -37,15 +37,21 @@ class Slow(SimulatedBoard):
 
 
 class Hanging(SimulatedBoard):
-    """Answers nothing until its reset line was pulsed."""
+    """Answers nothing until its reset line was pulsed, and then not before it has started."""
+    start_s = 0
 
     def __init__(self):
         super().__init__()
         self.silent, self.pulses = True, 0
 
+    def write(self, data):
+        if self.pulses and time.monotonic() >= self.ready:
+            self.silent = False
+        return super().write(data)
+
     def __setattr__(self, name, value):
         if name == "rts" and value is False and self.rts:
-            self.silent, self.pulses = False, self.pulses + 1
+            self.ready, self.pulses = time.monotonic() + self.start_s, self.pulses + 1
         super().__setattr__(name, value)
 
 
@@ -152,6 +158,12 @@ class WhichBoard(unittest.TestCase):
     def test_a_board_that_hangs_gets_a_reset_pulse(self):
         board = Hanging()
         self.connect({"/dev/ttyUSB0": board}, "/dev/ttyUSB0", answer_s=3)
+        self.assertEqual(board.pulses, 1)
+
+    def test_a_board_gets_the_time_to_start(self):
+        board = Hanging()
+        board.start_s = 3.2                             # a FRAME master: 3.1 s from the pulse to the first answer
+        self.connect({"/dev/ttyUSB0": board}, "/dev/ttyUSB0", answer_s=mserial.ANSWER_S)
         self.assertEqual(board.pulses, 1)
 
     def test_outdated_node(self):
