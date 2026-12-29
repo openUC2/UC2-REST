@@ -162,6 +162,18 @@ class _Board:
         client.serial.serialdevice.write(b'rubbish\n{"task": "/state_get", "qid"\n')
         self.assertEqual(self.ask("/state_get")["dropped"], before + 2)
 
+    def test_06_every_question(self):
+        """Every command that only asks something gets an answer, and the board does not restart over it"""
+        uptime = self.ask("/state_get")["uptime"]
+        for name in ("modules", "config", "motor", "laser", "ledarr", "galvo", "tmc", "digitalin", "digitalout", "gpio", "i2c",
+                     "signal", "message", "display", "can", "route", "fan", "temp", "heat", "ds18b20"):
+            with self.subTest(task=f"/{name}_get"):
+                try:
+                    self.ask(f"/{name}_get", 5)
+                except Refused:             # it has no such thing, or that is on another board
+                    pass
+        self.assertGreaterEqual(self.ask("/state_get")["uptime"], uptime)
+
     # ---- Motors
 
     def test_10_positions(self):

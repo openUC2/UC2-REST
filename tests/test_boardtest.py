@@ -26,7 +26,7 @@ class Simulated(SimulatedBoard):
                                      "dropped": self.dropped},
             "/modules_get": {"modules": {"strobesweep": 1, "motor": own, "home": own, "laser": own, "digitalin": own}},
             "/laser_get": {"laser": {"lasers": [{"LASERid": 1, "LASERval": 0, "LASERmax": 1024}]}},
-            "/digitalin_get": lambda request: {"digitalin": {"digitalinid": request["digitalinid"], "digitalinval": 0}},
+            "/digitalin_get": lambda request: {"digitalin": {"digitalinid": request.get("digitalinid", 0), "digitalinval": 0}},
             "/route_get": {"routes": [{"type": "motor", "id": axis, "where": "local" if own else "remote"} for axis in range(4)]},
             **broken}
         if kind.role == "standalone":
