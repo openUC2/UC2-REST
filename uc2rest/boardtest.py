@@ -278,6 +278,16 @@ class _Board:
                 self.assertEqual((state.position, state.homed), (0, True))
                 self.start[self.motor.axis_id(axis)] = 0
 
+    def test_19_the_way(self):
+        """The board tells by itself where an axis is that moves"""
+        self.need_motors()
+        axis, way = self.axes[0], []
+        here = self.motor.state(axis)[axis].position
+        self.motor.register_callback("way", lambda at: way.append(at[axis]))
+        self.ends(self.motor.move({axis: here + STEPS}, self.speed), "reached", **{axis: here + STEPS})
+        self.ends(self.motor.move({axis: here}, self.speed), "reached", **{axis: here})
+        self.assertGreaterEqual(len([place for place in way if here < place < here + STEPS]), 10 * SHOW_S)
+
     # ---- Lights and inputs
 
     def _switch(self, own, call, *args, **kwargs):
