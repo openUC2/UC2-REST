@@ -11,9 +11,9 @@ class FakeParent:
     def __init__(self):
         self.calls = []
 
-    def post_json(self, path, payload, getReturn=True, nResponses=1, timeout=1):
+    def post_json(self, path, payload, getReturn=True, timeout=1):
         self.calls.append((path, payload))
-        return {"return": 1, "qid": 1}
+        return {"ok": 1, "qid": 1}
 
 
 def make():

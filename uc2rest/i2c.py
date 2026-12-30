@@ -8,7 +8,7 @@ inter-phase delay, optional read):
 
     {"task":"/i2c_act","node":60,"addr":68,"write":[253],"read":6,
      "delay":12,"stop":1}
-        -> {"node":60,"status":2,"data":[.. up to 40 bytes ..],"ok":true}
+        -> {"node":60,"status":2,"data":[.. up to 40 bytes ..],"ok":1}
 
     addr  : 7-bit I2C address (decimal; 0x44 == 68)
     write : bytes to send first (register pointer / command / config)
@@ -26,7 +26,7 @@ See uc2-ESP: main/src/i2c/I2cBridge.cpp and DeviceRouter::handleI2cAct.
 import time
 
 
-class I2C(object):
+class I2C:
     STATUS_OK = 0x02
 
     def __init__(self, parent):
@@ -35,18 +35,6 @@ class I2C(object):
     # ─────────────────────────────────────────────────────────────────
     # Generic transaction
     # ─────────────────────────────────────────────────────────────────
-    @staticmethod
-    def _extract(response):
-        """Unwrap a post_json return into the response dict carrying "data".
-
-        mserial.sendMessage returns a LIST of frames on success, a plain
-        string on timeout, or an int qid when getReturn=False — handle all."""
-        candidates = response if isinstance(response, list) else [response]
-        for item in candidates:
-            if isinstance(item, dict) and ("data" in item or "status" in item):
-                return item
-        return {}
-
     def transaction(self, addr, write=None, read=0, delay_ms=0, stop=False,
                     node=None, timeout=2):
         """Run one raw I2C transaction on the slave and return the response
@@ -62,13 +50,11 @@ class I2C(object):
             payload["stop"] = 1
         if node is not None:
             payload["node"] = node
-        r = self._parent.post_json("/i2c_act", payload, getReturn=True,
-                                   timeout=timeout)
-        return self._extract(r)
+        return self._parent.post_json("/i2c_act", payload, timeout=timeout)
 
     def ok(self, response):
         """True if a transaction response reports success."""
-        return isinstance(response, dict) and response.get("status") == self.STATUS_OK
+        return response["status"] == self.STATUS_OK
 
     # ─────────────────────────────────────────────────────────────────
     # Register-level convenience wrappers

@@ -3,13 +3,6 @@ import numpy as np
 gTimeout = 2
 
 
-def _reply(frames):
-    """The {"return": ...} frame of an LED command; None without one (timeout, not connected)."""
-    if not isinstance(frames, list):
-        return None
-    return next((f for f in frames if isinstance(f, dict) and "return" in f), None)
-
-
 class LedMatrix(object):
     def __init__(self, parent, NLeds=64, node=None, Nx=None, Ny=None):
         """
@@ -28,9 +21,6 @@ class LedMatrix(object):
             self.Nx, self.Ny = Nx, Ny
 
         self.node = node
-        # Only with a node: did its board confirm the last command? None: not waited for.
-        self.confirmed = None
-        self._masterForwards = False
 
         # We assume the pattern is binary (0 or 1) for an NxN grid, stored in ledpattern NxN or flattened.
         # We store an RGB for each LED if needed. -1 indicates "unset" or no color assigned.
@@ -61,43 +51,9 @@ class LedMatrix(object):
 
     def _post(self, payload, getReturn=True, timeout=gTimeout):
         """Send one LED command, with "node" if this object drives a board of its own."""
-        path = "/ledarr_act"
-        if self.node is None:
-            return self._parent.post_json(path, payload, getReturn=getReturn, timeout=timeout)
-
-        self.confirmed = None
-        if not self._masterForwards and not self._probeMaster():
-            self.confirmed = False
-            return f"LED board at CAN node {self.node} not addressed"
-        r = self._parent.post_json(path, {**payload, "node": self.node}, getReturn=getReturn,
-                                   timeout=timeout, accept=lambda f: "return" in f)
-        if getReturn and timeout > 0 and not isinstance(r, int):
-            reply = _reply(r)
-            if reply is not None:
-                self._masterForwards = "node" in reply
-            self.confirmed = self._masterForwards and reply is not None and reply["return"] > 0
-            if not self.confirmed:
-                self._parent.logger.warning(f"The LED board at CAN node {self.node} did not answer")
-        return r
-
-    def _probeMaster(self):
-        """Does the connected board know "node"? Firmware from before 2026-12 ignores the key and
-        would switch the lamp instead. So the question is a command without LEDs, which changes
-        nothing anywhere. Only the new firmware names the node in its reply; the old one answers
-        without a qid, which ends in a timeout here."""
-        path = "/ledarr_act"
-        # 0.9 s: without a reply, sendMessage gives up by itself after 1 s and then also drops the
-        # reply of the next command
-        r = self._parent.post_json(path, {"task": path, "node": self.node},
-                                   timeout=0.9, accept=lambda f: "return" in f)
-        if isinstance(r, int):
-            return True  # not connected or simulated: nothing is listening
-        self._masterForwards = "node" in (_reply(r) or {})
-        if not self._masterForwards:
-            self._parent.logger.error(
-                f"LED board at CAN node {self.node}: the CAN master did not confirm that it can address "
-                "it, so nothing was sent. Its firmware is probably from before 2026-12: please update it.")
-        return self._masterForwards
+        if self.node is not None:
+            payload = {**payload, "node": self.node}
+        return self._parent.post_json("/ledarr_act", payload, getReturn=getReturn, timeout=timeout)
 
     ######################################################################################################
     # BASE / LEGACY METHODS
@@ -140,7 +96,6 @@ class LedMatrix(object):
 
         payload = {
             "task": path,
-            "qid": 0,  # or fill in dynamically if you like
             "led": {
                 "action": "array",
                 "LEDArrMode": self.ledArrayModes["array"],
@@ -149,8 +104,6 @@ class LedMatrix(object):
         }
 
         r = self._post(payload, getReturn=getReturn, timeout=timeout)
-        if not getReturn or timeout == 0:
-            r = {"success": 1}
         self.currentLedArrayMode = "array"
         return r
 
@@ -162,7 +115,6 @@ class LedMatrix(object):
         path = "/ledarr_act"
         payload = {
             "task": path,
-            "qid": 0,
             "led": {
                 "action": "fill",
                 "LEDArrMode": self.ledArrayModes["full"],
@@ -173,8 +125,6 @@ class LedMatrix(object):
         }
 
         r = self._post(payload, getReturn=getReturn, timeout=timeout)
-        if not getReturn or timeout == 0:
-            r = {"success": 1}
         self.currentLedArrayMode = "full"
         return r
 
@@ -186,7 +136,6 @@ class LedMatrix(object):
         path = "/ledarr_act"
         payload = {
             "task": path,
-            "qid": 0,
             "led": {
                 "action": "single",
                 "LEDArrMode": self.ledArrayModes["single"],
@@ -198,8 +147,6 @@ class LedMatrix(object):
         }
 
         r = self._post(payload, getReturn=getReturn, timeout=timeout)
-        if not getReturn or timeout == 0:
-            r = {"success": 1}
         self.currentLedArrayMode = "single"
         return r
 
@@ -266,24 +213,6 @@ class LedMatrix(object):
     def getPattern(self):
         return self.ledpattern
 
-    def set_led(self, colour=(0, 0, 0)):
-        """
-        (Legacy) Possibly sets a single color. 
-        Demo only - not used in the new command style.
-        """
-        path = "/led"
-        payload = {"r": colour[0], "g": colour[1], "b": colour[2]}
-        r = self._parent.post_json(path, payload)
-        return r
-
-    def get_ledpin(self):
-        """
-        Another legacy method that might do a GET request.
-        """
-        path = "/ledarr_get"
-        r = self._parent.get_json(path, getReturn=True, timeout=1)
-        return r
-
     ######################################################################################################
     # NEW METHODS FOR "OFF", "RINGS", "CIRCLES", "HALVES", etc.
     ######################################################################################################
@@ -295,7 +224,6 @@ class LedMatrix(object):
         path = "/ledarr_act"
         payload = {
             "task": path,
-            "qid": 0,
             "led": {
                 "action": "off"
             }
@@ -313,7 +241,6 @@ class LedMatrix(object):
         path = "/ledarr_act"
         payload = {
             "task": path,
-            "qid": 0,
             "led": {
                 "action": "halves",
                 "region": region,
@@ -335,7 +262,6 @@ class LedMatrix(object):
         path = "/ledarr_act"
         payload = {
             "task": path,
-            "qid": 0,
             "led": {
                 "action": "rings",
                 "radius": radius,
@@ -357,7 +283,6 @@ class LedMatrix(object):
         path = "/ledarr_act"
         payload = {
             "task": path,
-            "qid": 0,
             "led": {
                 "action": "circles",
                 "radius": radius,
@@ -379,7 +304,6 @@ class LedMatrix(object):
         path = "/ledarr_act"
         payload = {
             "task": path,
-            "qid": 0,
             "led": {
                 "action": "status",
                 "status": status
