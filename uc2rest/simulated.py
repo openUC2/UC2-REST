@@ -21,6 +21,7 @@ TASKS = {f"/{name}" for name in (
     "display_get ptz_act ptz_get tmc_act tmc_get message_get bt_scan bt_connect bt_disconnect bt_remove "
     "bt_paireddevices").split()}
 HOST_S = 5.0            # so long a scan waits for a host that triggers the camera
+TELL_S = 0.05           # between two events with the positions of axes that move
 
 
 class _Refusal(Exception):
@@ -87,6 +88,8 @@ class SimulatedBoard:
         self._gone = False
         self._scan = None
         self._locked = False    # "joysticklock"
+        self._told = {axis: (0, 0) for axis in axes}        # what the last event said: position, moving
+        self._tell = 0.0        # when the next one may come
 
     def __repr__(self):
         return f"SimulatedBoard({self.role}, protocol {self.protocol})"
@@ -157,7 +160,7 @@ class SimulatedBoard:
             self._changed.notify_all()
 
     def drive(self, axis, position, speed=math.inf, bridge=False):
-        """The gamepad moves an axis, unless the host has it. The board says so when the axis comes to rest.
+        """The gamepad moves an axis, unless the host has it.
         bridge: the gamepad is at another board on the bus, which asks nobody."""
         with self._changed:
             motion = self.axes[axis].motion
@@ -276,8 +279,6 @@ class SimulatedBoard:
         elif a.guarded:
             a.limit = (a.position >= a.switches[1]) - (a.position <= a.switches[0])
         if group is None:
-            if word != "replaced":
-                self._send({"event": "position", "stepperid": axis, "position": a.position})
             return
         group.ends[axis] = word
         if None in group.ends.values():
@@ -471,6 +472,18 @@ class SimulatedBoard:
             self._stop(scan["axes"])
         self._end(scan["qid"], scan["word"], dict.fromkeys(scan["axes"]), **scan["fields"])
 
+    def _tell_positions(self):
+        """The event with the axes that moved since the last one. Returns when the next is due."""
+        now = {axis: (a.now(), int(a.motion is not None)) for axis, a in self.axes.items() if self._there(axis)}
+        moved = {axis: at for axis, at in now.items() if at != self._told[axis]}
+        if moved and self.protocol and time.monotonic() >= self._tell:
+            self._told.update(moved)
+            self._tell = time.monotonic() + TELL_S
+            self._send({"event": "position", "steppers": [
+                {"stepperid": axis, "position": position, "moving": moving} for axis, (position, moving) in moved.items()]})
+            moved = {}
+        return self._tell if moved or any(moving for _, moving in now.values()) else math.inf
+
     def _run(self):
         """Does everything that is due. Returns when the next thing is."""
         while True:
@@ -479,7 +492,7 @@ class SimulatedBoard:
                 due.append((self._scan["due"], -1))
             when, axis = min(due, default=(math.inf, -1))
             if when > time.monotonic():
-                return when
+                return min(when, self._tell_positions())
             if axis == -1:
                 self._scan_on()
             else:

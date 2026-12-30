@@ -159,8 +159,8 @@ class Motor:
 
     @property
     def position(self):
-        """Where the axes are, as reported last: at rest that is where they stand. While they
-        move, state() asks for more."""
+        """Where the axes are, as reported last: the board tells it 20 times a second while they move,
+        and when they stand."""
         with self._table:
             return PerAxis(self.axis_id, {axis: self._units(axis, s["position"])
                                           for axis, s in self._last.items() if s.get("position") is not None})
@@ -206,10 +206,11 @@ class Motor:
         """Every line of the board, in the thread that reads: before anybody who waits for it."""
         with self._table:
             before = {axis: s.get("position") for axis, s in self._last.items()}
-            for s in [line] if line.get("event") == "position" else line.get("steppers", ()):
+            # a main board from before 2026-12-30 names the axis of a "position" event without a list
+            for s in line.get("steppers") or ([line] if line.get("event") == "position" else ()):
                 known = self._last.setdefault(s["stepperid"], {})
                 known["position"] = s["position"]
-                known["moving"] = s.get("moving", 0)    # only /motor_get tells of axes that move
+                known["moving"] = s.get("moving", 0)    # the end of a motion does not say it: the axis stands
                 if "homed" in s:
                     known["homed"] = s["homed"]
                 elif motion is not None and motion._homing and s.get("end") == "reached":

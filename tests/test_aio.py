@@ -47,7 +47,8 @@ class AioTest(unittest.IsolatedAsyncioTestCase):
         self.board.drive(1, 4200)
         self.board.event("estop", active=1)
         for seen in await asyncio.wait_for(asyncio.gather(*both), 1):
-            self.assertEqual(seen, [{"event": "position", "stepperid": 1, "position": 4200}, {"event": "estop", "active": 1}])
+            self.assertEqual(seen, [{"event": "position", "steppers": [{"stepperid": 1, "position": 4200, "moving": 0}]},
+                                    {"event": "estop", "active": 1}])
 
     async def test_the_rest(self):
         self.assertEqual((await self.client.get_firmware_info())["role"], "master")

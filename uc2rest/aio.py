@@ -80,7 +80,7 @@ class AsyncUC2Client:
 
     async def events(self, queue_size: int = 1024) -> AsyncIterator[dict]:
         """Yield the events of the board as they arrive, e.g.
-        ``{"event": "position", "stepperid": 1, "position": 4200}`` (in steps).
+        ``{"event": "position", "steppers": [{"stepperid": 1, "position": 4200, "moving": 0}]}`` (in steps).
 
         Multiple consumers may iterate concurrently; each gets its own queue.
         The oldest events are dropped if a consumer falls behind.
