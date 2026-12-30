@@ -176,22 +176,22 @@ class Moves(Case):
         self.assertFalse(self.motor.moving["X"])
 
     def test_the_board_tells_the_way(self):
-        """20 times a second, whoever moves the axis, and nobody asks"""
+        """5 times a second, whoever moves the axis, and nobody asks"""
         def drive():
             self.board.drive(1, 0, speed=10000)
-            time.sleep(0.4)
-        for name, go in (("the host", lambda: self.motor.move({"X": 3000}, speed=10000)), ("the gamepad", drive)):
+            time.sleep(1)
+        for name, go in (("the host", lambda: self.motor.move({"X": 9000}, speed=10000)), ("the gamepad", drive)):
             with self.subTest(name):
                 way = []
                 self.motor.register_callback("way", lambda at: way.append((at["X"], self.motor.moving["X"])))
                 asked = len(self.board.requests)
                 go()
-                time.sleep(0.1)
+                time.sleep(0.25)
                 self.assertLessEqual(len(self.board.requests) - asked, 1)
                 places = [place for place, _ in way]
-                self.assertIn(len([p for p in places if 0 < p < 3000]), range(4, 8))        # 0.3 s
+                self.assertIn(len([p for p in places if 0 < p < 9000]), range(3, 6))        # 0.9 s
                 self.assertEqual(places, sorted(places, reverse=name == "the gamepad"))
-                self.assertEqual((places[-1], self.motor.moving["X"]), (3000 if name == "the host" else 0, False))
+                self.assertEqual((places[-1], self.motor.moving["X"]), (9000 if name == "the host" else 0, False))
 
     def test_the_gamepad_waits_for_the_host(self):
         move = self.motor.move({"X": 2000}, wait=False)

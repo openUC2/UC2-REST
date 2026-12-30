@@ -21,7 +21,7 @@ TASKS = {f"/{name}" for name in (
     "display_get ptz_act ptz_get tmc_act tmc_get message_get bt_scan bt_connect bt_disconnect bt_remove "
     "bt_paireddevices").split()}
 HOST_S = 5.0            # so long a scan waits for a host that triggers the camera
-TELL_S = 0.05           # between two events with the positions of axes that move
+TELL_S = 0.2            # between two events with the positions of axes that move
 
 
 class _Refusal(Exception):

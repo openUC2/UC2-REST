@@ -159,7 +159,7 @@ class Motor:
 
     @property
     def position(self):
-        """Where the axes are, as reported last: the board tells it 20 times a second while they move,
+        """Where the axes are, as reported last: the board tells it 5 times a second while they move,
         and when they stand."""
         with self._table:
             return PerAxis(self.axis_id, {axis: self._units(axis, s["position"])
@@ -206,8 +206,7 @@ class Motor:
         """Every line of the board, in the thread that reads: before anybody who waits for it."""
         with self._table:
             before = {axis: s.get("position") for axis, s in self._last.items()}
-            # a main board from before 2026-12-30 names the axis of a "position" event without a list
-            for s in line.get("steppers") or ([line] if line.get("event") == "position" else ()):
+            for s in line.get("steppers", ()):
                 known = self._last.setdefault(s["stepperid"], {})
                 known["position"] = s["position"]
                 known["moving"] = s.get("moving", 0)    # the end of a motion does not say it: the axis stands

@@ -286,7 +286,7 @@ class _Board:
         self.motor.register_callback("way", lambda at: way.append(at[axis]))
         self.ends(self.motor.move({axis: here + STEPS}, self.speed), "reached", **{axis: here + STEPS})
         self.ends(self.motor.move({axis: here}, self.speed), "reached", **{axis: here})
-        self.assertGreaterEqual(len([place for place in way if here < place < here + STEPS]), 10 * SHOW_S)
+        self.assertGreaterEqual(len([place for place in way if here < place < here + STEPS]), int(5 * SHOW_S))
 
     # ---- Lights and inputs
 
