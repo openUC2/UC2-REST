@@ -295,9 +295,19 @@ class Serial:
         return request
 
     def reply(self, request):
-        """Waits for the reply of a request and returns it. Raises Refused or NoAnswer."""
-        while not request.replied.wait(max(0.0, self._due(request) - time.monotonic())):
-            if time.monotonic() >= self._due(request):
+        """Waits for the reply of a request and returns it. Raises Refused or NoAnswer.
+
+        Only time in which this program runs counts: a computer without free memory stood still
+        for 7 s, and the reply that had long come was still unread in the port."""
+        now = time.monotonic()
+        still = now - request.sent      # s that do not count
+        while True:
+            step = min(0.1, max(0.01, self._due(request) + still - now))
+            if request.replied.wait(step):
+                break
+            still += max(0.0, time.monotonic() - now - step)
+            now = time.monotonic()
+            if now >= self._due(request) + still:
                 self._forget(request)
                 raise NoAnswer(f"The board on {self.serialport} did not answer in {request.timeout:g} s")
         if request.reply is None:
