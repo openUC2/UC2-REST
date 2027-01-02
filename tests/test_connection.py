@@ -213,6 +213,29 @@ class Requests(unittest.TestCase):
         self.assertTrue(client.serial.ping())
         self.assertTrue(client.is_connected)
 
+    def test_time_in_which_the_program_stands_still_does_not_count(self):
+        """No memory left: everything stood still for 7 s, and a scan ended with "did not answer in
+        3 s" although the reply was waiting in the port (FRAME, 2027-01-01)."""
+        client = self.client(SimulatedBoard())
+        for before in (True, False):        # it stands still before the wait begins, or during it
+            request = mserial.Request(0.3, None, True)
+            with client.serial._table:
+                client.serial._open[before] = request
+            wait, slept = request.replied.wait, []
+
+            def stall(timeout):
+                if not slept:
+                    slept.append(time.sleep(0.5))
+                    threading.Timer(0.1, client.serial._answer, [{"qid": before, "ok": 1}]).start()
+                    return False
+                return wait(timeout)
+            if before:
+                time.sleep(0.5)
+                threading.Timer(0.1, client.serial._answer, [{"qid": before, "ok": 1}]).start()
+            else:
+                request.replied.wait = stall
+            self.assertEqual(client.serial.reply(request)["ok"], 1)
+
     def test_a_request_waits_its_turn(self):
         client = self.client(Slow(fan_get=0.5))
         first = client.serial.send({"task": "/fan_get"}, 1)
