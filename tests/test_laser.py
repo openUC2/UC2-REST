@@ -48,7 +48,7 @@ class LaserTest(unittest.TestCase):
             self.client.serial.ping()
 
     def test_strobe(self):
-        self.board.answers["/laser_act"] = {"strobe": {"supported": 1, "enabled": 1}}
+        # the simulated board can, and says so
         self.assertEqual(self.laser.set_strobe(4, delay_us=1200)["strobe"]["enabled"], 1)
         self.assertEqual(self.sent(), {"LASERid": 4, "strobe": {"enable": 1, "delayUs": 1200, "widthUs": 20}})
 

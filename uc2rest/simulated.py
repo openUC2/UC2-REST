@@ -209,6 +209,8 @@ class SimulatedBoard:
             return self._motor(request)
         if task == "/home_act":
             return self._home(request)
+        if task == "/laser_act" and "strobe" in request:
+            return {"strobe": {"supported": 1, "enabled": request["strobe"]["enable"]}}
         if task == "/can_act" and request.get("scan"):
             scan = [{"canId": node, "uc2": number, "status": 0, "statusStr": "idle",
                      "fwVersion": "simulated", "fwImage": "simulated"} if number else
