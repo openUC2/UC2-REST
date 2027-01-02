@@ -170,6 +170,7 @@ class Scan(unittest.TestCase):
         self.assertEqual((move.result["frames"], move.positions["X"]), (6, 100))
 
     def test_has_sweep(self):
+        self.assertTrue(self.motor.has_sweep())     # the simulated board can, and says so
         for value in (0, 1):
             self.board.answers["/modules_get"] = {"modules": {"motor": 1, "strobesweep": value}}
             self.assertEqual(self.motor.has_sweep(), bool(value))

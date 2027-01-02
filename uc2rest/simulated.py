@@ -77,7 +77,8 @@ class SimulatedBoard:
         self.protocol, self.role = protocol, role
         self.axes = {axis: _Axis() for axis in axes}
         self.nodes = dict.fromkeys((10, 11, 12, 13, 30, 60), PROTOCOL)      # axis A is on 10, X on 11, ...
-        self.answers = {}       # task: what it answers besides ok, or a function of the request
+        # task: what it answers besides ok, or a function of the request
+        self.answers = {"/modules_get": {"modules": {"strobesweep": 1}}}
         self.requests = []      # every request it got
         self.dropped = 0        # lines that were no JSON
         self.silent = False     # answers nothing
