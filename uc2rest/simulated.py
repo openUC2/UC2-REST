@@ -77,7 +77,8 @@ class SimulatedBoard:
         self.protocol, self.role = protocol, role
         self.axes = {axis: _Axis() for axis in axes}
         self.nodes = dict.fromkeys((10, 11, 12, 13, 30, 60), PROTOCOL)      # axis A is on 10, X on 11, ...
-        self.answers = {}       # task: what it answers besides ok, or a function of the request
+        # task: what it answers besides ok, or a function of the request
+        self.answers = {"/modules_get": {"modules": {"strobesweep": 1}}}
         self.requests = []      # every request it got
         self.dropped = 0        # lines that were no JSON
         self.silent = False     # answers nothing
@@ -208,6 +209,8 @@ class SimulatedBoard:
             return self._motor(request)
         if task == "/home_act":
             return self._home(request)
+        if task == "/laser_act" and "strobe" in request:
+            return {"strobe": {"supported": 1, "enabled": request["strobe"]["enable"]}}
         if task == "/can_act" and request.get("scan"):
             scan = [{"canId": node, "uc2": number, "status": 0, "statusStr": "idle",
                      "fwVersion": "simulated", "fwImage": "simulated"} if number else

@@ -11,6 +11,8 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
+import serial
+
 from uc2rest import FirmwareMismatch, NoAnswer, Refused, UC2Client, mserial
 from uc2rest.simulated import SimulatedBoard
 
@@ -235,6 +237,26 @@ class Requests(unittest.TestCase):
             else:
                 request.replied.wait = stall
             self.assertEqual(client.serial.reply(request)["ok"], 1)
+
+    def test_a_write_that_took_too_long_may_have_arrived(self):
+        """The computer stood still for 5 s while it wrote: pyserial said "Write timeout", the board
+        made the move, and the scan ended there (FRAME, 2027-01-02)."""
+        board = SimulatedBoard()
+        client = self.client(board)
+        write, lines = board.write, []
+
+        def late(data, arrives):
+            lines.append(data)
+            write(data if arrives else data[:10])
+            raise serial.SerialTimeoutException("Write timeout")
+        with self.assertLogs("uc2rest", "WARNING"):
+            board.write = lambda data: late(data, True)
+            self.assertEqual(client.serial.request({"task": "/state_get"}, 0.5)["ok"], 1)
+            board.write = lambda data: late(data, False)        # only a part of it: nobody answers
+            with self.assertRaises(NoAnswer):
+                client.serial.request({"task": "/state_get"}, 0.3)
+        board.write = write                                     # the rest does not spoil the next one
+        self.assertEqual(client.serial.request({"task": "/state_get"}, 0.5)["ok"], 1)
 
     def test_a_request_waits_its_turn(self):
         client = self.client(Slow(fan_get=0.5))
