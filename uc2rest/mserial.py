@@ -59,6 +59,7 @@ class Serial:
         self._table = threading.Lock()      # _open and _answered_at
         self._answered_at = 0.0     # when the last reply came
         self._writing = threading.Lock()
+        self._unfinished = False    # the last line may not have reached the port as a whole
         self._reader = None
         self._closing = False
         self._last_byte = 0.0
@@ -284,7 +285,13 @@ class Serial:
             with self._table:
                 self._open[qid] = request
             try:
-                self.serialdevice.write(line)
+                self.serialdevice.write(b"\n" + line if self._unfinished else line)
+                self._unfinished = False
+            except serial.SerialTimeoutException as e:
+                # pyserial looks at the clock after it has handed the bytes over: a computer that stood
+                # still gets this although the line is on its way. Whether it is, the reply tells.
+                self._unfinished = True
+                self._logger.warning("%s took its time to take %s: %s", self.serialport, payload.get("task"), e)
             except Exception as e:      # unplugged; pyserial has several, by platform
                 self._forget(request)
                 raise NoAnswer(f"Could not write to {self.serialport}: {e}") from e
